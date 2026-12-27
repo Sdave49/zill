@@ -11,6 +11,8 @@ interface FieldObservation {
   readonly lat: number;
   readonly lng: number;
   readonly observed: 'sun' | 'shade';
+  readonly place?: string;
+  readonly sourceUrl?: string;
 }
 
 const FIXTURE_PATH = join(process.cwd(), 'tests', 'fixtures', 'field-observations.json');
@@ -51,8 +53,8 @@ describe('field check', () => {
     };
 
     const rows: string[] = [
-      'iso | zone | lat,lng | altDeg | observed | predicted | match',
-      '---|---|---|---|---|---|---',
+      'iso | zone | place | lat,lng | azDeg | altDeg | observed | predicted | match | sourceUrl',
+      '---|---|---|---|---|---|---|---|---|---',
     ];
     let hits = 0;
 
@@ -66,7 +68,7 @@ describe('field check', () => {
       const match = predicted === obs.observed;
       if (match) hits += 1;
       rows.push(
-        `${obs.iso} | ${zone} | ${obs.lat.toFixed(5)},${obs.lng.toFixed(5)} | ${sun.altitudeDeg.toFixed(1)} | ${obs.observed} | ${predicted} | ${match ? 'yes' : 'no'}`,
+        `${obs.iso} | ${zone} | ${obs.place ?? '-'} | ${obs.lat.toFixed(6)},${obs.lng.toFixed(6)} | ${sun.azimuthDeg.toFixed(1)} | ${sun.altitudeDeg.toFixed(1)} | ${obs.observed} | ${predicted} | ${match ? 'yes' : 'no'} | ${obs.sourceUrl ?? '-'}`,
       );
     }
 

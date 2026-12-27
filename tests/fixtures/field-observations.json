@@ -1,1 +1,66 @@
-[]
+[
+  {
+    "iso": "2024-01-11T09:10:06+04:00",
+    "lat": 25.080961,
+    "lng": 55.145636,
+    "observed": "shade",
+    "place": "Dubai Marina sidewalk near City Premiere",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:PXL_20240111_051006166.jpg"
+  },
+  {
+    "iso": "2019-12-02T16:46:58+04:00",
+    "lat": 25.081667,
+    "lng": 55.144444,
+    "observed": "shade",
+    "place": "Marina Walk near Marina Mall",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dubai_Marina_near_Marina_mall_01.jpg"
+  },
+  {
+    "iso": "2018-01-21T10:33:09+04:00",
+    "lat": 25.069944,
+    "lng": 55.134778,
+    "observed": "shade",
+    "place": "Dubai Marina tramway corridor",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:UAE_Dubai_Marina_img2_asv2018-01.jpg"
+  },
+  {
+    "iso": "2020-02-03T13:06:05+04:00",
+    "lat": 25.083617,
+    "lng": 55.144475,
+    "observed": "sun",
+    "place": "Marina Walk waterfront promenade",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dubai_Marina_03.jpg"
+  },
+  {
+    "iso": "2025-07-10T16:27:46+04:00",
+    "lat": 25.191447,
+    "lng": 55.276025,
+    "observed": "shade",
+    "place": "Dubai Trolley stop, Mohammed Bin Rashid Blvd",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dubai_Trolley_parked.jpg"
+  },
+  {
+    "iso": "2022-07-02T15:22:48+04:00",
+    "lat": 25.192053,
+    "lng": 55.26812,
+    "observed": "shade",
+    "place": "Street 346 sidewalk, Downtown Dubai",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Scooter-sharing_systems,_Dubai_152246.jpg"
+  },
+  {
+    "iso": "2023-11-13T10:13:25Z",
+    "lat": 25.196947,
+    "lng": 55.276533,
+    "observed": "sun",
+    "place": "Dubai Mall Fountain Plaza",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Dubai,_dubai_mall,_veduta_dalla_piazza_delle_fontane_04.jpg"
+  },
+  {
+    "iso": "2024-05-26T15:26:10+04:00",
+    "lat": 25.196811,
+    "lng": 55.272725,
+    "observed": "shade",
+    "place": "Burj Park walkway beside Dubai Opera",
+    "sourceUrl": "https://commons.wikimedia.org/wiki/File:Nice_Photo_of_a_person_in_a_Dubai_park_near_Bursh_Khalifajpeg.jpg"
+  }
+]
