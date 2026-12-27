@@ -22,8 +22,9 @@
   html,
   body,
   #root {
-    height: 100%;
+    height: 100dvh;
     margin: 0;
+    overflow-x: hidden;
   }
 
   body {
@@ -38,15 +39,26 @@
 .zill-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 8px;
-  border-radius: 9999px;
-  border: 1px solid var(--color-line);
+  background: transparent;
   outline: none;
 }
 
 .zill-slider:focus-visible {
   outline: 2px solid var(--color-oasis);
-  outline-offset: 3px;
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.zill-slider::-webkit-slider-runnable-track {
+  height: 8px;
+  background: transparent;
+  border-radius: 9999px;
+}
+
+.zill-slider::-moz-range-track {
+  height: 8px;
+  background: transparent;
+  border-radius: 9999px;
 }
 
 .zill-slider::-webkit-slider-thumb {
@@ -54,6 +66,7 @@
   appearance: none;
   width: 18px;
   height: 18px;
+  margin-top: -5px;
   border-radius: 9999px;
   background-color: var(--color-ink);
   border: 2px solid #FFFDF9;
@@ -76,7 +89,7 @@
   font-size: 11px;
   line-height: 16px;
   color: var(--color-muted);
-  background-color: var(--color-panel) !important;
+  background-color: #FFFDF9 !important;
   border: 1px solid var(--color-line);
   border-radius: 6px;
   margin: 0 12px 12px 0 !important;
@@ -91,4 +104,61 @@
   outline: 2px solid var(--color-oasis);
   outline-offset: 2px;
   border-radius: 2px;
+}
+
+.maplibregl-popup-content {
+  font-family: var(--font-sans);
+  background-color: #FFFDF9 !important;
+  border: 1px solid var(--color-line);
+  border-radius: 10px !important;
+  padding: 12px 28px 12px 12px !important;
+  box-shadow: 0 2px 8px rgb(28 36 48 / 0.14) !important;
+}
+
+.maplibregl-popup-tip {
+  border-top-color: #FFFDF9 !important;
+  border-bottom-color: #FFFDF9 !important;
+}
+
+.maplibregl-popup-close-button {
+  color: var(--color-muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 4px 8px !important;
+  border-radius: 6px;
+}
+
+.maplibregl-popup-close-button:hover {
+  color: var(--color-ink);
+  background-color: var(--color-ground);
+}
+
+.maplibregl-popup-close-button:focus-visible {
+  outline: 2px solid var(--color-oasis);
+  outline-offset: 1px;
+}
+
+.zill-hub-popup a:focus-visible {
+  outline: 2px solid var(--color-oasis);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+@media (max-width: 899px) {
+  .maplibregl-ctrl-bottom-right {
+    bottom: calc(274px + env(safe-area-inset-bottom)) !important;
+    right: 8px !important;
+  }
+
+  .zill-sheet-open .maplibregl-ctrl-bottom-right {
+    bottom: calc(min(72dvh, 608px) + 8px + env(safe-area-inset-bottom)) !important;
+  }
+
+  .maplibregl-ctrl-attrib {
+    font-size: 10px;
+    line-height: 14px;
+    margin: 0 !important;
+    padding: 2px 6px !important;
+    max-width: calc(100vw - 16px);
+  }
 }

@@ -25,6 +25,8 @@ export type Action =
   | { readonly type: 'SET_MODE'; readonly mode: RoutingMode }
   | { readonly type: 'SELECT_PRESET'; readonly presetId: string }
   | { readonly type: 'MAP_CLICK'; readonly point: LngLat }
+  | { readonly type: 'MOVE_FROM'; readonly point: LngLat }
+  | { readonly type: 'MOVE_TO'; readonly point: LngLat }
   | { readonly type: 'SET_HUB_TARGET'; readonly active: boolean }
   | { readonly type: 'SET_SHEET_OPEN'; readonly open: boolean }
   | { readonly type: 'TOGGLE_SHEET' }
@@ -42,13 +44,13 @@ function clampMinutes(minutes: number): number {
   return Math.min(MAX_SLIDER_MINUTES, Math.max(MIN_SLIDER_MINUTES, Math.round(minutes)));
 }
 
-const initialPreset = firstPresetForZone('marina');
+const initialPreset = firstPresetForZone('downtown');
 
 export const initialState: AppState = {
-  zone: 'marina',
+  zone: 'downtown',
   season: 'summer',
   minutes: 960,
-  mode: 'commuter',
+  mode: 'heat',
   from: initialPreset.from,
   to: initialPreset.to,
   presetId: initialPreset.id,
@@ -104,6 +106,20 @@ export function reducer(state: AppState, action: Action): AppState {
           hubTarget: false,
         };
       }
+      return {
+        ...state,
+        to: action.point,
+        presetId: null,
+        hubTarget: false,
+      };
+    case 'MOVE_FROM':
+      return {
+        ...state,
+        from: action.point,
+        presetId: null,
+        hubTarget: false,
+      };
+    case 'MOVE_TO':
       return {
         ...state,
         to: action.point,

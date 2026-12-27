@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { ZoneId } from '../types/geo';
 import { COPY } from './copy';
 
@@ -9,6 +10,7 @@ export interface ZoneSwitchProps {
 }
 
 export function ZoneSwitch({ value, onChange }: ZoneSwitchProps) {
+  const groupName = useId();
   return (
     <div
       role="radiogroup"
@@ -21,7 +23,7 @@ export function ZoneSwitch({ value, onChange }: ZoneSwitchProps) {
           <label
             key={zoneId}
             className={[
-              'relative cursor-pointer select-none rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium transition-colors whitespace-nowrap min-h-[32px] inline-flex items-center justify-center',
+              'relative inline-flex min-h-[32px] cursor-pointer select-none items-center justify-center rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px] max-[899px]:px-2.5',
               active
                 ? 'bg-[#FFFDF9] text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]'
                 : 'text-muted hover:text-ink',
@@ -30,7 +32,7 @@ export function ZoneSwitch({ value, onChange }: ZoneSwitchProps) {
           >
             <input
               type="radio"
-              name="zill-zone"
+              name={groupName}
               value={zoneId}
               checked={active}
               onChange={() => onChange(zoneId)}

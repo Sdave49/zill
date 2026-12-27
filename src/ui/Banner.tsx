@@ -18,6 +18,8 @@ function accentClass(notice: Notice): string {
     case 'night':
       return 'border-l-shade';
     case 'loading':
+    case 'no-start':
+    case 'no-end':
     case 'link-closed':
     case 'snap-offset':
     case 'identical':
@@ -35,7 +37,7 @@ export function Banner({ notice, onRetry }: BannerProps) {
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       className={[
-        'pointer-events-auto fixed top-4 left-1/2 z-30 flex w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-line border-l-[3px] bg-panel px-4 py-2.5 text-xs leading-4 text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)] backdrop-blur-sm',
+        'pointer-events-auto fixed top-4 left-1/2 z-30 flex w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-line border-l-[3px] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-4 text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)] max-[899px]:top-[calc(64px+env(safe-area-inset-top))]',
         accentClass(notice),
       ].join(' ')}
     >

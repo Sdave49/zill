@@ -5,6 +5,8 @@ export type Notice =
   | { readonly kind: 'data-error'; readonly zone: ZoneId }
   | { readonly kind: 'tiles-down' }
   | { readonly kind: 'loading'; readonly zone: ZoneId }
+  | { readonly kind: 'no-start' }
+  | { readonly kind: 'no-end' }
   | { readonly kind: 'snap-error' }
   | { readonly kind: 'no-path' }
   | { readonly kind: 'same-point' }
@@ -111,6 +113,7 @@ export const COPY = {
     needsStart: 'Set a start point first.',
     ridersOnly: 'Delivery riders only',
     openToEveryone: 'Open to everyone',
+    dmccSummer2026: 'Listed for summer 2026',
     source: 'Source',
     amenities: {
       ac: 'Air-conditioned',
@@ -119,6 +122,11 @@ export const COPY = {
       'bike-parking': 'Bike parking',
     } satisfies Readonly<Record<HubAmenity, string>>,
   },
+  sheet: {
+    moreOptions: 'More options',
+    fewerOptions: 'Fewer options',
+  },
+  methodClose: 'Close',
   markers: {
     start: 'A',
     end: 'B',
@@ -140,6 +148,10 @@ export function getNoticeText(notice: Notice): string {
       return COPY.tilesDown;
     case 'loading':
       return COPY.loading(COPY.zones[notice.zone]);
+    case 'no-start':
+      return COPY.noStartYet;
+    case 'no-end':
+      return COPY.noEndYet;
     case 'snap-error':
       return COPY.snapError;
     case 'no-path':

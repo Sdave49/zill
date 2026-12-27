@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { SeasonId } from '../types/geo';
 import { COPY } from './copy';
 
@@ -9,11 +10,12 @@ export interface SeasonToggleProps {
 }
 
 export function SeasonToggle({ value, onChange }: SeasonToggleProps) {
+  const groupName = useId();
   return (
     <div
       role="radiogroup"
       aria-label={COPY.seasonsAriaLabel}
-      className="inline-flex shrink-0 rounded-[6px] border border-line bg-ground p-[2px]"
+      className="inline-flex shrink-0 rounded-[6px] border border-line bg-ground p-[2px] max-[899px]:grid max-[899px]:w-full max-[899px]:grid-cols-2"
     >
       {SEASON_IDS.map((seasonId) => {
         const active = value === seasonId;
@@ -21,7 +23,7 @@ export function SeasonToggle({ value, onChange }: SeasonToggleProps) {
           <label
             key={seasonId}
             className={[
-              'relative cursor-pointer select-none rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium transition-colors whitespace-nowrap min-h-[32px] inline-flex items-center justify-center',
+              'relative inline-flex min-h-[32px] cursor-pointer select-none items-center justify-center rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px]',
               active
                 ? 'bg-[#FFFDF9] text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]'
                 : 'text-muted hover:text-ink',
@@ -30,7 +32,7 @@ export function SeasonToggle({ value, onChange }: SeasonToggleProps) {
           >
             <input
               type="radio"
-              name="zill-season"
+              name={groupName}
               value={seasonId}
               checked={active}
               onChange={() => onChange(seasonId)}

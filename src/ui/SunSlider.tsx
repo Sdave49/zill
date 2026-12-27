@@ -17,9 +17,10 @@ export interface SunSliderProps {
   readonly sunriseMin: number;
   readonly sunsetMin: number;
   readonly onChange: (minutes: number) => void;
+  readonly onCommit?: () => void;
 }
 
-export function SunSlider({ minutes, sunriseMin, sunsetMin, onChange }: SunSliderProps) {
+export function SunSlider({ minutes, sunriseMin, sunsetMin, onChange, onCommit }: SunSliderProps) {
   const inputId = useId();
   const risePct = clampPct(sunriseMin);
   const setPct = clampPct(sunsetMin);
@@ -46,7 +47,12 @@ export function SunSlider({ minutes, sunriseMin, sunsetMin, onChange }: SunSlide
           {clockText}
         </output>
       </div>
-      <div className="relative flex h-6 items-center">
+      <div className="relative flex h-6 items-center max-[899px]:h-[44px]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-1/2 h-2 -translate-y-1/2 rounded-full border border-line"
+          style={{ background: trackBackground }}
+        />
         <input
           id={inputId}
           type="range"
@@ -56,8 +62,10 @@ export function SunSlider({ minutes, sunriseMin, sunsetMin, onChange }: SunSlide
           value={minutes}
           aria-valuetext={clockText}
           onChange={(event) => onChange(Number(event.currentTarget.value))}
-          className="zill-slider w-full cursor-pointer"
-          style={{ background: trackBackground }}
+          onPointerUp={onCommit}
+          onPointerCancel={onCommit}
+          onKeyUp={onCommit}
+          className="zill-slider relative z-10 h-6 w-full cursor-pointer max-[899px]:h-[44px]"
         />
       </div>
     </div>
