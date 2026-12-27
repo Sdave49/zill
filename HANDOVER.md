@@ -2,6 +2,40 @@
 
 Phase records, newest first.
 
+## Phase 4: Map, 3D shadows and live time slider (2026-12-27)
+- Commit: 1abb3fb "feat(map): render 3D shadows and live routes with time slider"
+- typecheck / guardrails / build: pass / pass / pass
+- Tests: 50/50 in 9 files
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23%
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46%
+        hubs 2713 B, 8/8 verified hubs (unchanged from Phase 2)
+- Engine timing: 6,400-node grid search 53.26 ms (limit 150 ms);
+                 browser slider drag July 15 (1440x900, AMD Radeon D3D11 hardware WebGL):
+                 cold 398 frames (min 16.5 ms, median 16.7 ms, p95 50.0 ms, max 83.4 ms, avg 21.6 ms);
+                 cached 373 frames (min 16.5 ms, median 16.7 ms, p95 49.9 ms, max 66.7 ms, avg 20.5 ms);
+                 (CPU SwiftShader headless baseline: median 233.3 ms, avg 222.5-233.8 ms, 213 longtasks avg 204 ms)
+- Definition of Done:
+  - src/map/{MapView.tsx,layers.ts,geojson.ts,style.ts}, src/state/appState.ts, src/hooks/{useZoneData.ts,useRouting.ts}, src/ui/{copy,format}.ts, src/ui/{TimeBar,SunSlider,SeasonToggle,ZoneSwitch,Banner}.tsx, src/App.tsx wired: pass
+  - Initial state marina, summer, 960 (16:00), commuter, preset m3 selected: pass
+  - 3D buildings, ground shadows, shortest dashed #D9532F, Zill solid #0D9488/#0284C7 with white AC stripe and casing, A/B markers, single non-overlapping OpenFreeMap/OpenMapTiles/OSM attribution: pass (fixed duplicate attribution found in first browser check by applying customAttribution only on FALLBACK_STYLE)
+  - rAF shadow updates memoized per season|minutes and 80 ms trailing throttle in useRouting.ts: pass
+  - Loading state, data fetch error with working "Try again" button, and 6 s tile-host timeout / error fallback to #F7F5F0 style with tiles-down banner: pass (verified via Playwright route aborts)
+  - Night state hides shadows, draws shortest route only, ignores streakCapSec, shows night notice: pass (Downtown Dec 29 18:30)
+  - snap-error (> 150 m) distinguished from no-path; > 15 m pin-to-route gap dashed connector and snap-offset notice; exact banner priority order: pass (Marina m3 shows 19 m and 29 m; Downtown d2 summer 16:00 shows 20 m; Downtown d2 summer 09:00 shows no-path over link-closed)
+  - Copy exact per UI_BLUEPRINT §5 with indoor opening hours partly assumed note in method panel text: pass
+  - Browser check at 1440x900: shadows point west at 09:00 and east at 16:00, noon banner at 12:25, zero console errors (1 expected net::ERR_FAILED only when blocking tiles.openfreemap.org): pass
+  - docs/SPEC.md, src/types/geo.ts, scripts/check-guardrails.mjs, .agents/ unchanged: pass
+  - npm run typecheck / guardrails / test / build all exit 0: pass
+- Deviations from SPEC:
+  - Added `src/index.css` styling rules for `.zill-slider` (track/thumb/2px oasis focus ring) and `.maplibregl-ctrl-attrib` (warm-paper match), and added `zill-gap` dashed connector layer (`#555F6E`) for > 15 m snap offsets per Checkpoint A.
+  - Kept `zill-hubs` source/layer registered in `layers.ts` with an empty FeatureCollection in Phase 4 to avoid unclickable hub pins before Phase 5 popups exist.
+  - `MapView.tsx` also falls back immediately on initial style or pre-tile non-abort source errors in addition to the 6 s style-load timer, and swaps `AttributionControl` to `customAttribution` only in fallback mode to prevent duplicate attribution when OpenFreeMap tiles load.
+  - `selectNotice` places `loading` between `tiles-down` and `snap-error` so initial zone fetches show the loading notice cleanly without flashing routing failures.
+- Needs the owner:
+  - Confirm visual appearance of `m3` and `d2` snap-gap connector lines (19 m / 29 m / 20 m) and whether `zill-ac-stripe` reads sharply enough at zoomed-out Downtown scale.
+  - Built-in webview browser lacked `page.route()` host blocking and guest `requestAnimationFrame`, so blocked-tile fallback, data-error retry, and hardware-GPU slider drag timings were verified with local Python Playwright Chromium (1440x900).
+- Next: Phase 5
+
 ## Checkpoint A: Audit fixes (2026-12-27)
 - Commit: f4968fc "fix(engine): close cap, snap, shadow and heuristic audit gaps"
 - typecheck / guardrails / build: pass / pass / pass
