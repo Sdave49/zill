@@ -3,6 +3,7 @@ import { COPY, getNoticeText, type Notice } from './copy';
 export interface BannerProps {
   readonly notice: Notice | null;
   readonly onRetry?: () => void;
+  readonly inline?: boolean;
 }
 
 function accentClass(notice: Notice): string {
@@ -27,17 +28,21 @@ function accentClass(notice: Notice): string {
   }
 }
 
-export function Banner({ notice, onRetry }: BannerProps) {
+export function Banner({ notice, onRetry, inline = false }: BannerProps) {
   if (!notice) return null;
 
   const isError = notice.kind === 'data-error';
+  const positionClass = inline
+    ? 'pointer-events-auto flex w-full max-w-[420px]'
+    : 'pointer-events-auto fixed top-4 left-1/2 z-30 flex w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 max-[899px]:top-[calc(64px+env(safe-area-inset-top))]';
 
   return (
     <div
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
       className={[
-        'pointer-events-auto fixed top-4 left-1/2 z-30 flex w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-line border-l-[3px] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-4 text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)] max-[899px]:top-[calc(64px+env(safe-area-inset-top))]',
+        positionClass,
+        'items-center justify-between gap-3 rounded-[10px] border border-line border-l-[3px] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-4 text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]',
         accentClass(notice),
       ].join(' ')}
     >

@@ -5,9 +5,11 @@ import { getDaylight } from './engine/solar';
 import { selectNotice, useRouting } from './hooks/useRouting';
 import { useZoneData } from './hooks/useZoneData';
 import { MapView } from './map/MapView';
+import type { BasemapMode } from './map/style';
 import { initialState, reducer } from './state/appState';
 import type { LngLat, RoutingMode, SeasonId, ZoneId } from './types/geo';
 import { Banner } from './ui/Banner';
+import { BasemapToggle } from './ui/BasemapToggle';
 import { BottomSheet } from './ui/BottomSheet';
 import { ComparisonCard } from './ui/ComparisonCard';
 import { ControlPanel } from './ui/ControlPanel';
@@ -41,18 +43,76 @@ function useIsDesktop(): boolean {
   return isDesktop;
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (target as HTMLInputElement).type.toLowerCase();
+    return type !== 'range' && type !== 'radio' && type !== 'checkbox' && type !== 'button';
+  }
+  return false;
+}
+
 export default function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { state: zoneData, retry } = useZoneData(state.zone);
   const runtime = zoneData.status === 'ready' ? zoneData.runtime : null;
   const [tilesDown, setTilesDown] = useState(false);
+  const [satelliteUnavailable, setSatelliteUnavailable] = useState(false);
+  const [basemap, setBasemap] = useState<BasemapMode>('map');
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
   const [commitSeq, setCommitSeq] = useState(0);
   const [fitSeq, setFitSeq] = useState(0);
   const isDesktop = useIsDesktop();
 
   const handleTilesDown = useCallback(() => {
     setTilesDown(true);
+    setBasemap('map');
   }, []);
+
+  const handleSatelliteError = useCallback(() => {
+    setSatelliteUnavailable(true);
+    setBasemap('map');
+  }, []);
+
+  const handleBasemapChange = useCallback(
+    (next: BasemapMode) => {
+      if (next === 'satellite' && (tilesDown || satelliteUnavailable)) return;
+      setBasemap(next);
+    },
+    [tilesDown, satelliteUnavailable],
+  );
+
+  const handleToggleLeft = useCallback(() => {
+    setLeftCollapsed((prev) => !prev);
+  }, []);
+
+  const handleToggleRight = useCallback(() => {
+    setRightCollapsed((prev) => !prev);
+  }, []);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (state.methodOpen) return;
+      if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key.toLowerCase() !== 'h') return;
+      if (isTypingTarget(event.target)) return;
+      event.preventDefault();
+      if (!leftCollapsed || !rightCollapsed) {
+        setLeftCollapsed(true);
+        setRightCollapsed(true);
+      } else {
+        setLeftCollapsed(false);
+        setRightCollapsed(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDesktop, state.methodOpen, leftCollapsed, rightCollapsed]);
 
   const handleZoneChange = useCallback((zone: ZoneId) => {
     dispatch({ type: 'SET_ZONE', zone });
@@ -272,23 +332,39 @@ export default function App() {
         to={state.to}
         fitKey={fitKey}
         commitSeq={commitSeq}
+        basemap={tilesDown ? 'map' : basemap}
         onTilesDown={handleTilesDown}
+        onSatelliteError={handleSatelliteError}
         onMapClick={handleMapClick}
         onMoveFrom={handleMoveFrom}
         onMoveTo={handleMoveTo}
       />
 
-      <Banner notice={notice} onRetry={retry} />
-
       {isDesktop ? (
         <>
-          <ControlPanel>
-            <header className="flex flex-col gap-0.5">
-              <h1 className="text-lg leading-6 font-semibold tracking-[-0.01em] text-ink">
-                {COPY.wordmark}
-              </h1>
-              <p className="text-xs leading-4 text-muted">{COPY.subtitle}</p>
-            </header>
+          <div className="pointer-events-none fixed top-4 left-1/2 z-30 flex w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 flex-col items-center gap-2">
+            <Banner notice={notice} onRetry={retry} inline />
+            {!tilesDown ? (
+              <BasemapToggle
+                value={basemap}
+                onChange={handleBasemapChange}
+                disabledSatellite={satelliteUnavailable}
+              />
+            ) : null}
+          </div>
+
+          <ControlPanel
+            collapsed={leftCollapsed}
+            onToggleCollapse={handleToggleLeft}
+            header={
+              <header className="flex flex-col gap-0.5">
+                <h1 className="text-lg leading-6 font-semibold tracking-[-0.01em] text-ink">
+                  {COPY.wordmark}
+                </h1>
+                <p className="text-xs leading-4 text-muted">{COPY.subtitle}</p>
+              </header>
+            }
+          >
             <ZoneSwitch value={state.zone} onChange={handleZoneChange} />
             <PresetPills
               presets={zonePresets}
@@ -311,9 +387,11 @@ export default function App() {
             isDay={routing.isDay}
             hubActive={state.hubTarget}
             hasStart={state.from !== null}
+            collapsed={rightCollapsed}
+            onToggleCollapse={handleToggleRight}
           />
 
-          <Legend mode={state.mode} />
+          <Legend mode={state.mode} raised={basemap === 'satellite' && !tilesDown} />
 
           <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 flex w-[calc(100%-32px)] max-w-[min(640px,calc(100%-420px))] -translate-x-1/2 justify-center">
             <TimeBar
@@ -330,6 +408,16 @@ export default function App() {
       ) : (
         <>
           <TopBar zone={state.zone} onZone={handleZoneChange} />
+          <div className="pointer-events-none fixed top-[calc(64px+env(safe-area-inset-top))] left-1/2 z-30 flex w-[calc(100%-24px)] max-w-[420px] -translate-x-1/2 flex-col items-center gap-2">
+            <Banner notice={notice} onRetry={retry} inline />
+            {!tilesDown && !state.sheetOpen ? (
+              <BasemapToggle
+                value={basemap}
+                onChange={handleBasemapChange}
+                disabledSatellite={satelliteUnavailable}
+              />
+            ) : null}
+          </div>
           <BottomSheet open={state.sheetOpen} onToggle={handleToggleSheet} peek={mobilePeek}>
             <PresetPills
               presets={zonePresets}

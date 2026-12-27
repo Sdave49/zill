@@ -14,9 +14,11 @@ import type {
   HubRoute,
   LngLat,
   SeasonId,
+  SunState,
   ZoneId,
 } from '../types/geo';
 import { COPY } from '../ui/copy';
+import { computeLightSpec, computeSkySpec } from './atmosphere';
 import {
   buildingsFC,
   emptyFC,
@@ -27,8 +29,14 @@ import {
   shortestFC,
   type EmptyProps,
 } from './geojson';
-import { addZillLayers, LAYER_IDS, SOURCE_IDS } from './layers';
-import { FALLBACK_STYLE, STYLE_URL } from './style';
+import { addZillLayers, LAYER_IDS, setBasemapVisibility, SOURCE_IDS } from './layers';
+import { SkyOverlay, type SkyOverlayHandle } from './SkyOverlay';
+import {
+  FALLBACK_STYLE,
+  SATELLITE_ATTRIBUTION,
+  STYLE_URL,
+  type BasemapMode,
+} from './style';
 
 const STYLE_TIMEOUT_MS = 6000;
 const SHADOW_THROTTLE_MS = 33;
@@ -52,7 +60,9 @@ export interface MapViewProps {
   readonly to: LngLat | null;
   readonly fitKey: string;
   readonly commitSeq: number;
+  readonly basemap: BasemapMode;
   readonly onTilesDown: () => void;
+  readonly onSatelliteError?: () => void;
   readonly onMapClick: (point: LngLat) => void;
   readonly onMoveFrom: (point: LngLat) => void;
   readonly onMoveTo: (point: LngLat) => void;
@@ -176,37 +186,13 @@ function setGeoJsonSource<G extends Polygon | LineString | Point, P extends GeoJ
   }
 }
 
-function applySkyAtmosphere(map: maplibregl.Map): void {
+function applySkyAtmosphere(map: maplibregl.Map, sun: SunState): void {
   if (typeof map.setSky !== 'function') return;
   try {
-    map.setSky({
-      'sky-color': '#DCE6F0',
-      'horizon-color': '#F7F5F0',
-      'sky-horizon-blend': 0.75,
-      'atmosphere-blend': 0.4,
-    });
+    map.setSky(computeSkySpec(sun));
   } catch {
     // Minimal/fallback styles may not support sky rendering.
   }
-}
-
-function syncLighting(
-  map: maplibregl.Map,
-  season: SeasonId,
-  minutes: number,
-  center: LngLat,
-): void {
-  if (typeof map.setLight !== 'function') return;
-  const sun = getSunState(season, minutes, center);
-  const azimuth = ((sun.azimuthDeg % 360) + 360) % 360;
-  const polar = Math.max(10, 90 - sun.altitudeDeg);
-  const color = !sun.isDay ? '#B8C5D6' : sun.altitudeDeg < 25 ? '#FFF4E0' : '#FFFFFF';
-  map.setLight({
-    anchor: 'map',
-    position: [1.5, azimuth, polar],
-    color,
-    intensity: 0.55,
-  });
 }
 
 function fitPadding(): { top: number; bottom: number; left: number; right: number } {
@@ -233,22 +219,32 @@ export function MapView({
   to,
   fitKey,
   commitSeq,
+  basemap,
   onTilesDown,
+  onSatelliteError,
   onMapClick,
   onMoveFrom,
   onMoveTo,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const skyRef = useRef<SkyOverlayHandle | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const attribControlRef = useRef<maplibregl.AttributionControl | null>(null);
   const layersReadyRef = useRef(false);
   const styleLoadedRef = useRef(false);
   const anyTileLoadedRef = useRef(false);
+  const anySatelliteTileLoadedRef = useRef(false);
   const fellBackRef = useRef(false);
   const startMarkerRef = useRef<maplibregl.Marker | null>(null);
   const endMarkerRef = useRef<maplibregl.Marker | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const draggingPinRef = useRef(false);
   const lastDragEndAtRef = useRef(0);
+  const lastSunRef = useRef<SunState | null>(null);
+  const lastSkyAltRef = useRef<number>(Number.NaN);
+  const lastSkyDayRef = useRef<boolean | null>(null);
+  const lastCamBearingRef = useRef<number>(Number.NaN);
+  const lastCamPitchRef = useRef<number>(Number.NaN);
 
   const shadowCacheRef = useRef<Map<string, FeatureCollection<Polygon, EmptyProps>>>(new Map());
   const shadowRafRef = useRef<number | null>(null);
@@ -263,6 +259,8 @@ export function MapView({
 
   const onTilesDownRef = useRef(onTilesDown);
   onTilesDownRef.current = onTilesDown;
+  const onSatelliteErrorRef = useRef(onSatelliteError);
+  onSatelliteErrorRef.current = onSatelliteError;
   const onMapClickRef = useRef(onMapClick);
   onMapClickRef.current = onMapClick;
   const onMoveFromRef = useRef(onMoveFrom);
@@ -281,6 +279,7 @@ export function MapView({
     hubRoute,
     eligibleHubs,
     gaps,
+    basemap,
   });
   latestRef.current = {
     zone,
@@ -293,6 +292,18 @@ export function MapView({
     hubRoute,
     eligibleHubs,
     gaps,
+    basemap,
+  };
+
+  const replaceAttribution = (map: maplibregl.Map, customAttribution?: string) => {
+    if (attribControlRef.current) {
+      map.removeControl(attribControlRef.current);
+    }
+    const next = new maplibregl.AttributionControl(
+      customAttribution ? { compact: false, customAttribution } : { compact: false },
+    );
+    attribControlRef.current = next;
+    map.addControl(next, 'bottom-right');
   };
 
   const syncBuildings = (map: maplibregl.Map) => {
@@ -312,7 +323,23 @@ export function MapView({
       minutes: activeMinutes,
     } = latestRef.current;
     const center = activeRuntime ? activeRuntime.dataset.meta.center : ZONES[activeZone].center;
-    syncLighting(map, activeSeason, activeMinutes, center);
+    const sun = getSunState(activeSeason, activeMinutes, center);
+    lastSunRef.current = sun;
+    lastCamBearingRef.current = map.getBearing();
+    lastCamPitchRef.current = map.getPitch();
+    if (
+      !Number.isFinite(lastSkyAltRef.current) ||
+      Math.abs(sun.altitudeDeg - lastSkyAltRef.current) >= 0.25 ||
+      lastSkyDayRef.current !== sun.isDay
+    ) {
+      lastSkyAltRef.current = sun.altitudeDeg;
+      lastSkyDayRef.current = sun.isDay;
+      applySkyAtmosphere(map, sun);
+    }
+    if (typeof map.setLight === 'function') {
+      map.setLight(computeLightSpec(sun));
+    }
+    skyRef.current?.update(sun, map.getBearing(), map.getPitch());
 
     if (!activeRuntime) {
       setGeoJsonSource(map, SOURCE_IDS.shadows, emptyFC<Polygon>());
@@ -322,7 +349,6 @@ export function MapView({
     const cacheKey = `${activeZone}|${activeSeason}|${activeMinutes}`;
     let fc = shadowCacheRef.current.get(cacheKey);
     if (!fc) {
-      const sun = getSunState(activeSeason, activeMinutes, activeRuntime.dataset.meta.center);
       fc = sun.isDay ? shadowsFC(buildShadowPolygons(activeRuntime, sun)) : emptyFC<Polygon>();
       if (shadowCacheRef.current.size >= MAX_SHADOW_CACHE_ENTRIES) {
         const oldestKey = shadowCacheRef.current.keys().next().value;
@@ -419,6 +445,7 @@ export function MapView({
     layersReadyRef.current = false;
     styleLoadedRef.current = false;
     anyTileLoadedRef.current = false;
+    anySatelliteTileLoadedRef.current = false;
     fellBackRef.current = false;
     let disposed = false;
 
@@ -429,28 +456,23 @@ export function MapView({
       zoom: initialConfig.zoom,
       pitch: initialConfig.pitch,
       bearing: initialConfig.bearing,
+      maxPitch: 72,
       maxBounds: paddedMaxBounds(initialConfig.bbox),
       attributionControl: false,
     });
     mapRef.current = map;
 
-    const attribControl = new maplibregl.AttributionControl({
-      compact: false,
-    });
-    let activeAttrib: maplibregl.AttributionControl = attribControl;
-    map.addControl(activeAttrib, 'bottom-right');
+    replaceAttribution(
+      map,
+      latestRef.current.basemap === 'satellite' ? SATELLITE_ATTRIBUTION : undefined,
+    );
 
     const switchToFallback = () => {
       if (disposed || fellBackRef.current) return;
       fellBackRef.current = true;
       layersReadyRef.current = false;
       window.clearTimeout(styleTimerId);
-      map.removeControl(activeAttrib);
-      activeAttrib = new maplibregl.AttributionControl({
-        compact: false,
-        customAttribution: FALLBACK_ATTRIBUTION,
-      });
-      map.addControl(activeAttrib, 'bottom-right');
+      replaceAttribution(map, FALLBACK_ATTRIBUTION);
       map.setStyle(FALLBACK_STYLE);
       onTilesDownRef.current();
     };
@@ -463,17 +485,39 @@ export function MapView({
 
     map.on('style.load', () => {
       if (disposed) return;
-      if (!fellBackRef.current) {
+      lastSkyAltRef.current = Number.NaN;
+      lastSkyDayRef.current = null;
+      const allowSatellite = !fellBackRef.current;
+      if (allowSatellite) {
         styleLoadedRef.current = true;
         window.clearTimeout(styleTimerId);
-        applySkyAtmosphere(map);
       }
-      addZillLayers(map);
+      addZillLayers(map, {
+        basemap: allowSatellite ? latestRef.current.basemap : 'map',
+        allowSatellite,
+      });
       layersReadyRef.current = true;
       syncBuildings(map);
       syncShadowsNow(map);
       syncRoutes(map);
       syncHubs(map);
+    });
+
+    map.on('move', () => {
+      if (disposed) return;
+      const sun = lastSunRef.current;
+      if (!sun) return;
+      const bearing = map.getBearing();
+      const pitch = map.getPitch();
+      if (
+        Math.abs(bearing - lastCamBearingRef.current) < 0.05 &&
+        Math.abs(pitch - lastCamPitchRef.current) < 0.05
+      ) {
+        return;
+      }
+      lastCamBearingRef.current = bearing;
+      lastCamPitchRef.current = pitch;
+      skyRef.current?.update(sun, bearing, pitch);
     });
 
     map.on('click', (event) => {
@@ -522,6 +566,12 @@ export function MapView({
 
     map.on('sourcedata', (event) => {
       if (disposed || fellBackRef.current) return;
+      if (event.sourceId === SOURCE_IDS.satellite) {
+        if (event.tile && event.tile.state === 'loaded') {
+          anySatelliteTileLoadedRef.current = true;
+        }
+        return;
+      }
       if (event.sourceId && !event.sourceId.startsWith('zill-') && event.isSourceLoaded) {
         anyTileLoadedRef.current = true;
       }
@@ -531,11 +581,18 @@ export function MapView({
       if (disposed || fellBackRef.current) return;
       const errName = event.error instanceof Error ? event.error.name : '';
       if (errName === 'AbortError') return;
+      const sourceId = 'sourceId' in event ? event.sourceId : undefined;
+      const errMsg = event.error instanceof Error ? event.error.message : '';
+      if (sourceId === SOURCE_IDS.satellite || /arcgisonline\.com/i.test(errMsg)) {
+        if (!anySatelliteTileLoadedRef.current) {
+          onSatelliteErrorRef.current?.();
+        }
+        return;
+      }
       if (!styleLoadedRef.current) {
         switchToFallback();
         return;
       }
-      const sourceId = 'sourceId' in event ? event.sourceId : undefined;
       if (
         !anyTileLoadedRef.current &&
         typeof sourceId === 'string' &&
@@ -563,10 +620,18 @@ export function MapView({
       endMarkerRef.current?.remove();
       endMarkerRef.current = null;
       layersReadyRef.current = false;
+      attribControlRef.current = null;
       map.remove();
       mapRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || fellBackRef.current || !layersReadyRef.current) return;
+    setBasemapVisibility(map, basemap);
+    replaceAttribution(map, basemap === 'satellite' ? SATELLITE_ATTRIBUTION : undefined);
+  }, [basemap]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -746,5 +811,10 @@ export function MapView({
     });
   }, [fitKey, outcome, hubTarget, hubRoute, isDay, from, to, zone]);
 
-  return <div ref={containerRef} className="fixed inset-0 z-0 h-full w-full" />;
+  return (
+    <>
+      <div ref={containerRef} className="fixed inset-0 z-0 h-full w-full" />
+      <SkyOverlay ref={skyRef} />
+    </>
+  );
 }

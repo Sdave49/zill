@@ -1,7 +1,9 @@
 import type maplibregl from 'maplibre-gl';
 import type { FeatureCollection, LineString, Point, Polygon } from 'geojson';
+import { SATELLITE_TILE_URL, type BasemapMode } from './style';
 
 export const SOURCE_IDS = {
+  satellite: 'zill-satellite',
   shadows: 'zill-shadows',
   buildings: 'zill-buildings',
   gap: 'zill-gap',
@@ -11,6 +13,7 @@ export const SOURCE_IDS = {
 } as const;
 
 export const LAYER_IDS = {
+  satellite: 'zill-satellite',
   shadows: 'zill-shadows',
   buildings: 'zill-buildings',
   gap: 'zill-gap',
@@ -52,11 +55,20 @@ function ensureSource(
   }
 }
 
+export interface AddZillLayersOptions {
+  readonly basemap?: BasemapMode;
+  readonly allowSatellite?: boolean;
+}
+
 /**
- * Adds Zill sources and layers in strict bottom-to-top order, placing shadows and
- * 3D building extrusions below the first basemap symbol layer so street names stay legible.
+ * Adds Zill sources and layers in strict bottom-to-top order, placing satellite imagery,
+ * shadows and 3D building extrusions below the first basemap symbol layer so street names
+ * stay legible.
  */
-export function addZillLayers(map: maplibregl.Map): void {
+export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions = {}): void {
+  const basemap: BasemapMode = options.basemap ?? 'map';
+  const allowSatellite = options.allowSatellite ?? true;
+
   hideBasemapBuildings(map);
 
   ensureSource(map, SOURCE_IDS.shadows, EMPTY_POLY);
@@ -68,6 +80,35 @@ export function addZillLayers(map: maplibregl.Map): void {
 
   const beforeSymbol = findFirstSymbolLayerId(map);
 
+  if (allowSatellite) {
+    if (!map.getSource(SOURCE_IDS.satellite)) {
+      map.addSource(SOURCE_IDS.satellite, {
+        type: 'raster',
+        tiles: [SATELLITE_TILE_URL],
+        tileSize: 256,
+        maxzoom: 19,
+      });
+    }
+
+    if (!map.getLayer(LAYER_IDS.satellite)) {
+      map.addLayer(
+        {
+          id: LAYER_IDS.satellite,
+          type: 'raster',
+          source: SOURCE_IDS.satellite,
+          layout: {
+            visibility: basemap === 'satellite' ? 'visible' : 'none',
+          },
+          paint: {
+            'raster-opacity': 0.96,
+            'raster-fade-duration': 200,
+          },
+        },
+        beforeSymbol,
+      );
+    }
+  }
+
   if (!map.getLayer(LAYER_IDS.shadows)) {
     map.addLayer(
       {
@@ -76,7 +117,7 @@ export function addZillLayers(map: maplibregl.Map): void {
         source: SOURCE_IDS.shadows,
         paint: {
           'fill-color': '#16243A',
-          'fill-opacity': 0.22,
+          'fill-opacity': basemap === 'satellite' && allowSatellite ? 0.34 : 0.22,
         },
       },
       beforeSymbol,
@@ -95,13 +136,15 @@ export function addZillLayers(map: maplibregl.Map): void {
             ['linear'],
             ['get', 'h'],
             0,
-            '#E6E0D4',
-            40,
-            '#D8D5CE',
-            150,
-            '#C5D0DA',
-            400,
-            '#B4C6D6',
+            '#E8E1D5',
+            35,
+            '#D8D4CA',
+            120,
+            '#C5CED8',
+            280,
+            '#9FB8CF',
+            500,
+            '#8BAAC7',
           ],
           'fill-extrusion-height': ['get', 'h'],
           'fill-extrusion-base': 0,
@@ -218,5 +261,15 @@ export function addZillLayers(map: maplibregl.Map): void {
         'circle-stroke-color': '#FFFDF9',
       },
     });
+  }
+}
+
+export function setBasemapVisibility(map: maplibregl.Map, basemap: BasemapMode): void {
+  const showSat = basemap === 'satellite';
+  if (map.getLayer(LAYER_IDS.satellite)) {
+    map.setLayoutProperty(LAYER_IDS.satellite, 'visibility', showSat ? 'visible' : 'none');
+  }
+  if (map.getLayer(LAYER_IDS.shadows)) {
+    map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', showSat ? 0.34 : 0.22);
   }
 }
