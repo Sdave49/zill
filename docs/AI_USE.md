@@ -1,32 +1,51 @@
 # AI Use Disclosure
 
-This repository was built by the project owner (Sneh Dave) with AI coding and auditing assistants.
-Every factual claim, coordinate, opening hour, building-height override, and metric was checked
-against OpenStreetMap extracts, cited primary URLs, automated tests, or real browser runs.
+This repository was built by the project owner (Sneh Dave) with AI coding, research, and auditing
+assistants. **Antigravity wrote the application code (`src/`), extraction pipeline (`scripts/`),
+tests (`src/**/__tests__/` and `tests/`), and documentation (`README.md`, `docs/FIELD_CHECK.md`,
+`docs/AI_USE.md`, `docs/DEMO.md`, `HANDOVER.md`).**
 
 ## Tool breakdown
 
 | Tool | Role |
 |---|---|
-| **Claude** | Specification authoring (`docs/SPEC.md`, `docs/UI_BLUEPRINT.md`), strict guardrails design, and **Checkpoint A** engine audit (identifying the cap-ladder retry gap, snap-open handling, half-open ray/wall intersection edge case, heuristic slack constant, and preset ordering). |
-| **Antigravity** | **Phases 1–6 implementation**: scaffold and AST guardrails, OSM extraction pipeline (`scripts/extract-osm.mjs`), pure spatial shadow engine and A* router (`src/engine/`), MapLibre GL JS map/lighting/sky layers (`src/map/`), accessible React/Tailwind UI (`src/ui/`), Vitest test suite, Phase 6 Wikimedia Commons open-imagery shadow check (`tests/fixtures/field-observations.json`), Playwright & built-in browser QA checks across local preview and `https://zill-mocha.vercel.app`, and submission docs. |
+| **Antigravity** | Wrote the application code, OSM extraction pipeline (`scripts/extract-osm.mjs`), automated tests, and submission docs across Phases 1–6 (and the Checkpoint B fix pass). Selected the 8 Wikimedia Commons photos and proposed initial sun/shade labels from thumbnails during Phase 6. Ran Playwright QA checks and screenshot captures. |
+| **Claude** | Authored the specification (`docs/SPEC.md`, `docs/UI_BLUEPRINT.md`) and guardrails, conducted **Checkpoint A** (engine audit: cap-ladder retry gap, snap-open handling, half-open ray/wall intersection edge case, heuristic slack constant, preset ordering), and conducted **Checkpoint B** (submission audit: attack/regression checks, cross-checking docs against raw audit/fieldcheck output, verifying RTA counts and the Wen et al. 2025 study via search, and inspecting screenshots). |
+| **Gemini** | Looked up Dubai Marina Mall opening hours (`dubaimarinamall.com`) and sourced tower heights (Burj Khalifa, Address Residences Dubai Opera, The Lofts). |
 
-## What the project owner directed and verified
+## Field-photo labelling
 
-- **Product scope and hard cuts:** Locked the Sun-Streak Cap as the headline metric, fixed Dubai
-  reference dates (`July 15` and `December 29`), no backend/API keys/accounts, and hard non-goals
-  (no fake temperature reductions, no turn-by-turn nav, no LLM runtime features).
-- **Visual and UX direction:** Chose the warm-paper cartographic palette, height-graded 3D
-  buildings with sun-synced sky/lighting, default landing state (`Downtown`, `d2`, `July 15`,
-  `16:00`, `Heat-sensitive`), collapsible desktop panels with the `h` shortcut, and `Map` default
-  with one-click `Satellite` toggle.
-- **Data and source approvals:** Approved all shipped cooling-hub entries (`scripts/sources/hubs.source.json`,
-  8 verified hubs citing RTA news releases and OpenStreetMap), building-height overrides (Burj Khalifa
-  `828 m`, Opera-adjacent towers), indoor cover overrides, and switching the shadow validation to
-  public EXIF-timestamped Wikimedia Commons imagery instead of personal field photography.
-- **Verification and release gates:** Reviewed phase handovers (`HANDOVER.md`), approved Checkpoint A
-  departures, directed the Phase 5.5 visual polish pass, and ran final interactive browser checks on
-  the live Vercel deployment.
+For the 8 Wikimedia Commons photographs in [docs/FIELD_CHECK.md](FIELD_CHECK.md), **both** the AI
+tool and the project owner were involved: Antigravity selected the 8 photos and proposed the initial
+sun/shade labels from thumbnails during Phase 6, and the project owner (Sneh Dave) opened all 8
+Wikimedia Commons photo links himself to review and confirm each label.
+
+## What was checked and by whom
+
+### Checked and directed by the project owner (Sneh Dave)
+
+- Directed product scope, UX/visual iterations (anywhere click-to-route, draggable pins, collapsible
+  panels, sky/lighting polish, `Satellite` toggle), and approved all spec departures.
+- Opened and interactively tested the running app in the browser (including the live Vercel
+  deployment) for visual quality, panel layout, route contrast, and responsiveness.
+- Opened all 8 Wikimedia Commons photo links in `docs/FIELD_CHECK.md` to confirm the sun/shade
+  labels.
+- Executed local PowerShell commands, GitHub pushes, and Vercel production deployment
+  (`npx vercel --prod --yes`), and reviewed the console outputs of `npm run audit`,
+  `npm run fieldcheck`, and `npm test`.
+- Managed the two independent Claude review checkpoints (Checkpoint A engine audit and Checkpoint B
+  submission audit) and approved the resulting fixes.
+
+### Checked automatically by AI tools (not manually verified by the owner)
+
+- **Gemini:** looked up Dubai Marina Mall opening hours (`dubaimarinamall.com`) and sourced tower
+  heights (Burj Khalifa, Address Residences Dubai Opera, The Lofts).
+- **Antigravity:** resolved the two RTA Google Maps redirect URLs programmatically, checked OSM
+  `building:part` overlaps against cached Overpass data, queried the Wikimedia Commons API and EXIF
+  metadata, and ran Playwright QA checks at `1440×900` and `390×844`.
+- **Claude (Checkpoint A & B):** ran attack/regression tests on the engine, cross-checked every
+  audit/fieldcheck metric in the docs against raw test output, verified RTA rest-area counts and the
+  Wen et al. (2025) study via search, and inspected the screenshots.
 
 ## No runtime AI
 

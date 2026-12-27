@@ -1,26 +1,17 @@
 # Demo Script (2:30, 1080p)
 
-Adapted from `docs/SPEC.md` §11 with exact measured values from `npm run audit`, `npm run fieldcheck`,
-and the live app (`https://zill-mocha.vercel.app`). Never quote a number that is not visible on
-screen.
-
 **Setup before recording:** 1440×900 or 1920×1080 browser window zoomed cleanly, `https://zill-mocha.vercel.app`
 loaded on the default view (`Downtown`, `Metro to the Boulevard` / `d2`, `July 15`, `16:00`,
-`Heat-sensitive`). Have one terminal tab ready for `npm run fieldcheck` / `npm test` and a browser
-tab showing `docs/FIELD_CHECK.md`.
+`Heat-sensitive`). Have one terminal tab ready for `npm test` and a browser tab showing
+`docs/FIELD_CHECK.md` alongside two of the Wikimedia Commons photos.
 
-| Time | Shot / Action | Exact On-Screen Numbers | Voiceover Line |
-|---|---|---|---|
-| **0:00–0:20** | Street footage or Marina Walk intro image (Dubai heat walk context, RTA 12:30–15:00 midday sun ban cited in `README.md`) | — | "Walking the last stretch from Dubai Metro in summer heat isn't just about total sun—it's about how long you stay exposed without a single break. So I built Zill: a browser-only walking router for Dubai Marina and Downtown." |
-| **0:20–0:40** | Zill landing screen: `Downtown`, `Metro to the Boulevard` (`d2`), `July 15`, `16:00`, `Heat-sensitive` (or flip to `Commuter` first to compare, then `Heat-sensitive`) | **Heat-sensitive (`d2`):** `42 s longer walk`, `71% less direct sun`. Shortest `22 min 41 s` (`1.8 km`, `2 min 57 s` sun, `2 min 16 s` longest) vs Zill `23 min 23 s` (`1.9 km`, `52 s` sun, `31 s` longest, cap `1 min 30 s`). | "The dashed orange line is the shortest walk. The solid line is Zill's—teal in building shade, striped blue inside air-conditioned corridors. For 42 extra seconds, this walk cuts estimated direct sun by 71%." |
-| **0:40–1:05** | Highlight **Longest stretch in sun** on `d2`, then switch to `Dubai Marina` → `Sobha Metro to the water` (`m3`) in `Heat-sensitive` | **`d2` longest sun:** `2 min 16 s` → `31 s` (under `1 min 30 s` cap). **`m3` (`July 15`, `16:00`, `Heat-sensitive`):** `2 min 2 s` longer walk (`1.2 km` → `1.3 km`), `33% less direct sun` (`9 min 46 s` → `6 min 30 s`), longest stretch `4 min 31 s` → `2 min 17 s` (cap `3 min 0 s`). | "Zill's headline feature is the sun-streak cap. On Metro to the Boulevard, your longest unbroken stretch in sun drops from 2 minutes 16 seconds to 31 seconds. Over in Dubai Marina on Sobha Metro to the water, Heat-sensitive mode cuts the longest stretch from 4 minutes 31 seconds down to 2 minutes 17 seconds—inside a 3-minute cap." |
-| **1:05–1:25** | Switch to `Downtown` → `Opera to Dubai Mall` (`d4`), drag the time slider to **`12:25`**, then orbit smoothly to **`17:30`**, press **`h`** for full canvas, and click **`Satellite`** | **`d4` (`July 15`, `12:25`, `Heat-sensitive`):** noon banner `"The sun is nearly overhead, so buildings give little shade."`; shortest `1,040 m` (`8 min 38 s` sun, all in one stretch) vs Zill `1,410 m` (`10 min 48 s` total sun — **`25% more direct sun`** — to break the longest stretch down to `4 min 43 s` under the `5 min 0 s` cap). | "At 12:25 in July, the sun is nearly overhead and building shadows almost disappear. Zill says so right at the top—and when you press `h` to open the full 3D canvas or flip to Satellite at golden hour, you can watch real shadows sweep across the district." |
-| **1:25–1:45** | `Downtown` → `Metro to Dubai Mall` (`d1`), drag slider to **`09:00`**, briefly show `d4` at `09:00` for the banner, then back to `d1` at **`16:00`** | **`d1` `09:00`:** `"No walkable path between these points. Try another spot or a preset."` **`d4` `09:00`:** `"Dubai Mall Metro Link is closed until 10:00."` **`d1` `16:00`:** `1,188 m` (`14 min 40 s`), `0 s` sun, `"The shortest way is already the best at this time."` | "Indoor links follow real opening hours. Before 10 AM, Dubai Mall Metro Link is closed—Zill warns you and refuses to route through a locked door. At 4 PM, it opens into a 14 minute 40 second air-conditioned walk with zero direct sun." |
-| **1:45–2:05** | Side-by-side: `docs/FIELD_CHECK.md` table + 2 Wikimedia Commons photos (`Dubai_Trolley_parked.jpg` hit, `Dubai_Marina_near_Marina_mall_01.jpg` miss) | **Open-imagery shadow check:** `4/8 (50.0%)` — Downtown `3/4`, Marina `1/4`. Misses include `SHADOW_CAP_M = 500 m` cutting off a `180 m` tower `716.8 m` away and phone GPS drift inside Dubai Mall's footprint. | "To test honestly, I checked 8 EXIF-timestamped Wikimedia Commons street photos. Hit rate: 4 out of 8—3 of 4 in Downtown, 1 of 4 in Marina. Every miss stays in the repo, including a 180-metre tower beyond our 500-metre shadow cap and GPS drift inside Dubai Mall." |
-| **2:05–2:20** | Terminal showing `npm test` passing (`51 passed (51)` across 10 files) and `npm run fieldcheck` | `51/51` tests passed; `0` runtime API calls; `marina.json` `1.43 MB`, `downtown.json` `1.50 MB`, `hubs.json` `2.7 KB` | "Everything runs in your browser on pre-built OpenStreetMap extracts—no backend, no API keys, no accounts. All 51 automated tests check sun math, shadow geometry, and A* optimality." |
-| **2:20–2:30** | Back to Zill with `How this is calculated` open | Shows explicit limits (`trees, awnings, construction, humidity, air temperature`, `14 m` default heights, partly assumed indoor hours) | "Zill does not model trees, awnings, humidity, or air temperature, and over half of OSM buildings lack recorded heights. It's an honest estimate—built with Claude for spec/audit and Antigravity for implementation." |
-
-## Quick sanity note on live UI strings
-
-- On `d1` at `09:00`, the banner reads `"No walkable path between these points. Try another spot or a preset."` because `selectNotice` prioritizes `no-path` over `link-closed`. Clicking `d4` (`Opera to Dubai Mall`) at `09:00` shows the exact banner `"Dubai Mall Metro Link is closed until 10:00."` while still routing around the closed indoor link.
-- Keep `m3` at `16:00` (`Heat-sensitive`) durations verified against the live ComparisonCard while recording (`1,172 m / 1.35 = 14 min 28 s`, `1,337 m / 1.35 = 16 min 30 s`, extra `2 min 2 s`).
+| Time | Action | Voiceover |
+|---|---|---|
+| 0:00–0:15 | Street footage. | "In a Dubai summer it isn't only how much sun you get on the walk. It's how long you're stuck in it without a break." |
+| 0:15–0:35 | Default d2 view. | "This is Zill. Dashed is the shortest walk, solid is Zill's. Forty-two seconds longer, and estimated direct sun drops from 2 minutes 57 to 52 seconds." |
+| 0:35–1:10 | Select d4, drag to 12:25, Commuter, then Heat-sensitive. | "The hardest case: July, just after noon. Commuter leaves 8 minutes 38 in unbroken sun. In Heat-sensitive, the longest stretch is 4 minutes 43. The walk is longer and total sun is 25 percent higher, and Zill says so. That's the trade." |
+| 1:10–1:30 | Drag to 17:30, press h, orbit, click Satellite, then Map, press h. | "By half past five, modelled building shadows stretch across Downtown, computed in your browser." |
+| 1:30–1:45 | Drag pin B, then Rider on foot. | "Drag a pin and the route recalculates. Rider mode also shows rest areas reserved for delivery riders." |
+| 1:45–2:05 | docs/FIELD_CHECK.md and two photos. | "I checked 8 public street photos. Zill matched 4. Always guessing shade would match 6, so this is not validation. But it found a real limit: my 500 metre shadow cap." |
+| 2:05–2:15 | Terminal, npm test. | "No backend and no API keys. All 51 tests pass." |
+| 2:15–2:30 | How this is calculated. | "Zill ignores trees, awnings and temperature, and over half the buildings lack a recorded height. Treat it as an estimate. AI tools helped build it, and the repo says how." |

@@ -36,15 +36,18 @@ Total shade time alone can still leave someone walking across a long, exposed pl
 distance. The comparison card reports **Longest stretch in sun** alongside total walking time,
 distance, and estimated direct sun:
 
-- **Downtown `d2` (Metro to the Boulevard, July 15, 16:00, Heat-sensitive):** `42 s longer walk`,
-  `71% less direct sun` (`2 min 57 s` → `52 s`), longest unbroken stretch drops from
-  **`2 min 16 s` → `31 s`** (under the `1 min 30 s` cap).
-- **Dubai Marina `m3` (Sobha Metro to the water, July 15, 16:00, Heat-sensitive):** `33% less direct sun`
-  (`586 s` → `390 s`), longest unbroken stretch drops from **`271 s` → `137 s`** (under the `180 s`
-  cap).
-- When a cap forces a trade-off at harsher hours (for example Downtown `d4` at `12:25` in July),
-  Zill honestly displays **more direct sun** (`+25%`) so you see the exact cost of shortening the
-  longest stretch (`518 s` → `283 s`).
+- **Downtown `d4` (Opera to Dubai Mall, July 15, 12:25):** `Commuter` and `Rider on foot` both leave
+  a **`518 s`** longest stretch in direct sun; **Heat-sensitive** reduces the longest stretch to
+  **`283 s`** by walking **`1,040 m` → `1,410 m`**, raising estimated total direct sun from
+  **`518 s` → `648 s`** (**`25% more`** direct sun).
+- **Dubai Marina `m4` (July 15, 16:00):** Longest stretch is **`185 s`** on the shortest walk,
+  **`185 s`** in `Commuter`, **`132 s`** in `Rider on foot`, and **`65 s`** in **Heat-sensitive**;
+  distance grows **`1,240 m` → `1,895 m`** and estimated total direct sun rises from
+  **`437 s` → `467 s`** (**`7% more`** direct sun).
+- **Shade-routing example — Downtown `d2` (Metro to the Boulevard, July 15, 16:00):** `42 s longer
+  walk`, `71% less direct sun` (`2 min 57 s` → `52 s`), longest unbroken stretch drops from
+  `2 min 16 s` → **`31 s`**. `Commuter` also reaches a **`31 s`** longest stretch on `d2`, so `d2`
+  demonstrates shade routing rather than a difference introduced by the cap.
 
 ### Key capabilities
 
@@ -61,7 +64,7 @@ distance, and estimated direct sun:
 - **Four presets per district + custom pins:** Click anywhere on the map to place A and B, or drag
   pins; `Find a cooling hub` routes to the nearest open eligible hub.
 - **Collapsible full-canvas view + basemap toggle:** Collapse desktop panels via corner buttons or
-  the **`h`** key; toggle between **Map** (OpenFreeMap Liberty) and **Satellite** (Esri World
+  the **`h`** key; toggle between **Map** (OpenFreeMap Positron) and **Satellite** (Esri World
   Imagery).
 - **Resilient fallbacks:** Blocked vector tiles fall back cleanly to a warm-paper style while
   routing and shadows keep working; blocked Esri tiles revert to `Map` without false errors; failed
@@ -148,7 +151,10 @@ Pre-built dataset summary (extracted `2026-12-27`):
   rest area reflects RTA's summer 2026 listing; its 2027 status is unconfirmed.
 - **Open street-level shadow check (`4/8`, `50.0%`):** Tested against 8 public EXIF-timestamped
   Wikimedia Commons photos (Downtown `3/4`, Marina `1/4`) with all misses kept and diagnosed in
-  [docs/FIELD_CHECK.md](docs/FIELD_CHECK.md).
+  [docs/FIELD_CHECK.md](docs/FIELD_CHECK.md). **6 of 8 photos show shade**, so always guessing
+  `"shade"` would score **`6/8`**, above Zill's **`4/8`** — this check does not validate accuracy.
+  A local test with `SHADOW_CAP_M = 2000` flipped only the Marina Mall miss (`5/8`); the shipped cap
+  remains `500` and the reported result remains `4/8`.
 
 ## Prior work
 

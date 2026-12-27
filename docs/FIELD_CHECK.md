@@ -5,8 +5,10 @@ from Wikimedia Commons (4 in Dubai Marina, 4 in Downtown Dubai), spanning 2018�
 midday, and late-afternoon sun angles in both winter and summer. No personal field photography was
 used.
 
-Every photo was inspected visually before running `npm run fieldcheck`. No observation was dropped
-or replaced after seeing the engine's prediction.
+Antigravity (AI) selected the 8 Wikimedia Commons photos and proposed the initial sun/shade labels
+from thumbnails during Phase 6. The project owner (Sneh Dave) opened all 8 Wikimedia Commons photo
+links himself to review and confirm each sun/shade label. No observation was dropped or replaced
+after seeing the engine's prediction.
 
 ## Timestamp verification
 
@@ -45,7 +47,12 @@ Command: `npm run fieldcheck` (dataset built 2026-12-27).
 | `2023-11-13T10:13:25Z` | downtown | Dubai Mall Fountain Plaza | `25.196947, 55.276533` | 219.6 | 36.5 | sun | shade | no | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Dubai,_dubai_mall,_veduta_dalla_piazza_delle_fontane_04.jpg) |
 | `2024-05-26T15:26:10+04:00` | downtown | Burj Park walkway beside Dubai Opera | `25.196811, 55.272725` | 275.0 | 46.4 | shade | shade | yes | [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Nice_Photo_of_a_person_in_a_Dubai_park_near_Bursh_Khalifajpeg.jpg) |
 
-**Hit rate: 4/8 (50.0%)** — Downtown Dubai 3/4, Dubai Marina 1/4.
+**Hit rate: 4/8 (50.0%)** — Downtown Dubai 3/4, Dubai Marina 1/4. Because **6 of 8 photos show
+shade**, always guessing `"shade"` would score **6/8**, above Zill's **4/8**. This check does not
+validate accuracy.
+
+A local test with `SHADOW_CAP_M = 2000` flipped only the Marina Mall miss (`5/8`). The shipped cap
+remains `500` and the reported result remains `4/8`.
 
 ## Diagnosis of all 4 misses
 
@@ -56,19 +63,19 @@ Command: `npm run fieldcheck` (dataset built 2026-12-27).
    it). Zill intentionally caps shadows at `SHADOW_CAP_M = 500 m` for speed and query bounds, so the
    tower's shadow stops `216.8 m` short of the pin. The photo's EXIF coordinate is also rounded to
    the nearest arcsecond (`25°04'54"N, 55°08'40"E`).
-2. **Dubai Mall Fountain Plaza (`sun` observed, `shade` predicted) — GPS drift into building footprint:**
+2. **Dubai Mall Fountain Plaza (`sun` observed, `shade` predicted) — likely cause: GPS drift into building footprint:**
    The EXIF GPS pin (`25.196947, 55.276533`) falls `15.5 m` **inside** `relation/18195959` (the
    `20 m` tall Dubai Mall podium footprint) rather than on the open sunlit waterfront plaza beside
    it. Because the sun ray hits the outer wall at `15.5 m` (`< 27 m` shadow length), the engine
    classifies the interior point as shaded.
-3. **Dubai Marina sidewalk near City Premiere (`shade` observed, `sun` predicted) — urban canyon gap / default height:**
+3. **Dubai Marina sidewalk near City Premiere (`shade` observed, `sun` predicted) — likely cause: urban canyon gap / default height:**
    Along the `130.2°` sun ray, the nearest intersecting building in `marina.json` is
    `way/242907604` at `199.7 m` with the `14 m` default height (a building at that distance would
    need to be `85 m` tall to shade the pin). An `82 m` tower (`way/196657184`, nearest vertex
    `16.1 m` away, centroid at `181°` bearing) sits immediately south of the pin, so small phone GPS
    drift in the tower canyon or an unmeasured building across the road leaves the ray passing through
    the street gap.
-4. **Dubai Marina tramway corridor (`shade` observed, `sun` predicted) — street gap / south bbox proximity / diffuse light:**
+4. **Dubai Marina tramway corridor (`shade` observed, `sun` predicted) — likely cause: street gap / south bbox proximity / diffuse light:**
    No building intersects the `144.9°` ray within `500 m` in `marina.json`. The pin sits `328 m`
    north of the southern dataset boundary (`25.067°`), and the nearest southern building
    (`way/194874890`, `61.5 m`, centroid at `171°` bearing) lies east/west of the ray. The photo also
@@ -76,8 +83,10 @@ Command: `npm run fieldcheck` (dataset built 2026-12-27).
 
 ## Caveats and limits of this check
 
-- **Small sample (n = 8).** Treat `4/8 (50.0%)` as a smoke test showing both working geometry and
-  concrete failure modes, not a statistical accuracy benchmark.
+- **Small sample (n = 8) and majority-shade baseline.** 6 of 8 photos show shade, so always guessing
+  `"shade"` would score `6/8`, above Zill's `4/8`. Treat `4/8 (50.0%)` as a smoke test showing
+  concrete failure modes, not a statistical accuracy benchmark. This check does not validate
+  accuracy.
 - **Phone GPS accuracy in urban canyons.** High-rise glass facades in Marina and Downtown routinely
   shift EXIF coordinates by 10–30 m, enough to cross a narrow street shadow edge or land inside a
   mall podium (as seen at Dubai Mall Fountain Plaza).

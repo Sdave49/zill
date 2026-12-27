@@ -28,6 +28,39 @@ const EMPTY_POLY: FeatureCollection<Polygon> = { type: 'FeatureCollection', feat
 const EMPTY_LINE: FeatureCollection<LineString> = { type: 'FeatureCollection', features: [] };
 const EMPTY_POINT: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
 
+const ENGLISH_LABEL_EXPRESSION: maplibregl.ExpressionSpecification = [
+  'coalesce',
+  ['get', 'name_en'],
+  ['get', 'name:latin'],
+  '',
+];
+
+function exprUsesNameProperty(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return /\{name([:_][^}]*)?\}/.test(value);
+  }
+  if (!Array.isArray(value)) return false;
+  if (
+    (value[0] === 'get' || value[0] === 'has') &&
+    typeof value[1] === 'string' &&
+    (value[1] === 'name' || value[1].startsWith('name:') || value[1].startsWith('name_'))
+  ) {
+    return true;
+  }
+  return value.some(exprUsesNameProperty);
+}
+
+function useEnglishBasemapLabels(map: maplibregl.Map): void {
+  const layers = map.getStyle().layers ?? [];
+  for (const layer of layers) {
+    if (layer.type !== 'symbol' || layer.id.startsWith('zill-')) continue;
+    const textField = layer.layout?.['text-field'];
+    if (exprUsesNameProperty(textField)) {
+      map.setLayoutProperty(layer.id, 'text-field', ENGLISH_LABEL_EXPRESSION);
+    }
+  }
+}
+
 function findFirstSymbolLayerId(map: maplibregl.Map): string | undefined {
   const layers = map.getStyle().layers ?? [];
   for (const layer of layers) {
@@ -70,6 +103,7 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
   const allowSatellite = options.allowSatellite ?? true;
 
   hideBasemapBuildings(map);
+  useEnglishBasemapLabels(map);
 
   ensureSource(map, SOURCE_IDS.shadows, EMPTY_POLY);
   ensureSource(map, SOURCE_IDS.buildings, EMPTY_POLY);
