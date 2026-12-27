@@ -3,9 +3,13 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/data/presets';
 import { ZONES } from '../src/data/zones';
+import { compareRoutes, routeToNearestHub } from '../src/engine/compare';
 import { createProjection } from '../src/engine/projection';
+import { createRuntime } from '../src/engine/runtime';
+import { buildShadowPolygons } from '../src/engine/shadowLayer';
 import { nearestNode } from '../src/engine/snap';
-import type { CoolingHub, ZoneDataset, ZoneId } from '../src/types/geo';
+import { getSunState } from '../src/engine/solar';
+import type { CoolingHub, RoutingMode, ZoneDataset, ZoneId } from '../src/types/geo';
 
 const DATA_DIR = join(process.cwd(), 'public', 'data');
 const ZONE_IDS: readonly ZoneId[] = ['marina', 'downtown'];
@@ -95,6 +99,112 @@ describe('public/data datasets', () => {
       expect(hub.location).not.toBeNull();
       expect('verified' in hub).toBe(false);
       expect('note' in hub).toBe(false);
+    }
+  });
+});
+
+describe('dataset path assertions', () => {
+  const hubs = JSON.parse(readFileSync(join(DATA_DIR, 'hubs.json'), 'utf8')) as CoolingHub[];
+  const runtimes: Record<ZoneId, ReturnType<typeof createRuntime>> = {
+    marina: createRuntime(readDataset('marina').dataset, hubs),
+    downtown: createRuntime(readDataset('downtown').dataset, hubs),
+  };
+  const modes: readonly RoutingMode[] = ['commuter', 'rider', 'heat'];
+
+  it('snaps every hub within 150 m of its zone walking graph', () => {
+    for (const hub of hubs) {
+      const rt = runtimes[hub.zone];
+      const snapped = nearestNode(rt.localNodes, rt.projection.toLocal(hub.location), 150);
+      expect(snapped, `hub ${hub.id}`).not.toBeNull();
+    }
+  });
+
+  it('finds valid routes for every preset across modes at summer 16:00 and winter 16:00', () => {
+    const slots = [
+      { season: 'summer', minutes: 16 * 60 },
+      { season: 'winter', minutes: 16 * 60 },
+    ] as const;
+
+    for (const preset of PRESETS) {
+      const rt = runtimes[preset.zone];
+      for (const slot of slots) {
+        for (const mode of modes) {
+          const outcome = compareRoutes(rt, {
+            season: slot.season,
+            minutes: slot.minutes,
+            mode,
+            from: preset.from,
+            to: preset.to,
+          });
+          expect(outcome.ok, `${preset.id} ${slot.season} ${slot.minutes} ${mode}`).toBe(true);
+          if (!outcome.ok) continue;
+
+          const { shortest, cool } = outcome.value;
+          expect(cool.lengthM).toBeLessThanOrEqual(1.6 * shortest.lengthM + 1e-6);
+          expect(shortest.sunSec + shortest.shadeSec + shortest.acSec).toBeCloseTo(
+            shortest.durationSec,
+            5,
+          );
+          expect(cool.sunSec + cool.shadeSec + cool.acSec).toBeCloseTo(cool.durationSec, 5);
+          expect(new Set(shortest.nodeIds).size).toBe(shortest.nodeIds.length);
+          expect(new Set(cool.nodeIds).size).toBe(cool.nodeIds.length);
+          if (outcome.value.streakCapSec !== null) {
+            expect(cool.longestSunSec).toBeLessThanOrEqual(outcome.value.streakCapSec + 1e-6);
+          }
+        }
+      }
+    }
+  });
+
+  it('excludes closed indoor-ac edges at 09:00 and opens them at 16:00 for downtown', () => {
+    const rt = runtimes.downtown;
+    const morning = rt.buildAdjacency('summer', 9 * 60, 'commuter');
+    const afternoon = rt.buildAdjacency('summer', 16 * 60, 'commuter');
+    const morningAcEdges = morning.reduce(
+      (sum, list) => sum + list.filter((e) => e.ac).length,
+      0,
+    );
+    const afternoonAcEdges = afternoon.reduce(
+      (sum, list) => sum + list.filter((e) => e.ac).length,
+      0,
+    );
+    expect(afternoonAcEdges).toBeGreaterThan(morningAcEdges);
+    expect(morningAcEdges).toBe(14); // 7 bidirectional 05:00-24:00 indoor-ac edges
+    expect(afternoonAcEdges).toBe(5444); // 2,722 bidirectional indoor-ac edges
+  });
+
+  it('routes to eligible cooling hubs respecting access and seasonality', () => {
+    for (const preset of PRESETS) {
+      const rt = runtimes[preset.zone];
+      for (const mode of modes) {
+        const res = routeToNearestHub(rt, {
+          season: 'summer',
+          minutes: 16 * 60,
+          mode,
+          from: preset.from,
+        });
+        expect(res, `${preset.id} ${mode}`).not.toBeNull();
+        if (!res) continue;
+        if (mode !== 'rider') expect(res.hub.access).toBe('public');
+      }
+      const winterRider = routeToNearestHub(rt, {
+        season: 'winter',
+        minutes: 16 * 60,
+        mode: 'rider',
+        from: preset.from,
+      });
+      expect(winterRider).not.toBeNull();
+      expect(winterRider?.hub.id).not.toBe('dmcc-riders-summer');
+    }
+  });
+
+  it('builds shadow polygons in daytime and none at night', () => {
+    for (const zoneId of ZONE_IDS) {
+      const rt = runtimes[zoneId];
+      const day = buildShadowPolygons(rt, getSunState('summer', 16 * 60, rt.dataset.meta.center));
+      const night = buildShadowPolygons(rt, getSunState('winter', 18 * 60, rt.dataset.meta.center));
+      expect(day.length).toBeGreaterThan(0);
+      expect(night).toEqual([]);
     }
   });
 });
