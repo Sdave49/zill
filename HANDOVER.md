@@ -2,6 +2,49 @@
 
 Phase records, newest first.
 
+## Phase 5: Routing UI, architectural 3D lighting, draggable pins and mobile sheet (2026-12-27)
+- Commit: 225c68c "feat(ui): add full routing UI, architectural 3D lighting, draggable pins and mobile sheet"
+- typecheck / guardrails / build: pass / pass / pass
+- Tests: 51/51 in 10 files (npm run fieldcheck passes with 0 observations in tests/fixtures/field-observations.json)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23%
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46%
+        hubs 2713 B, 8/8 verified hubs (unchanged from Phase 2)
+- Engine timing: 6,400-node grid search 64.55 ms (limit 150 ms);
+                 browser slider drag July 15 (1440x900, AMD Radeon D3D11 hardware WebGL, 33 ms shadow / 150 ms route throttles):
+                 Marina m3 commuter cold 775 frames (min 16.5 ms, median 16.7 ms, p95 33.4 ms, max 83.5 ms, avg 20.77 ms);
+                 Marina m3 commuter cached 799 frames (min 16.5 ms, median 16.7 ms, p95 33.3 ms, max 66.7 ms, avg 17.71 ms);
+                 (Phase 4 comparison: cold p95 50.0 ms / avg 21.6 ms; cached p95 49.9 ms / avg 20.5 ms);
+                 Downtown d2 heat cold 857 frames (min 16.5 ms, median 16.7 ms, p95 100 ms, max 200 ms, avg 28.72 ms);
+                 Downtown d2 heat cached 931 frames (min 16.5 ms, median 16.7 ms, p95 116.6 ms, max 183.4 ms, avg 27.1 ms)
+- Definition of Done:
+  - Landing state downtown / summer / 960 (16:00) / heat / d2 (42 s longer walk, 71% less direct sun, longest 2 min 16 s -> 31 s, cap 1 min 30 s): pass
+  - Architectural 3D height-graded buildings (#E6E0D4 -> #D8D5CE -> #C5D0DA -> #B4C6D6, vertical gradient, opacity 0.9), real SunState directional map.setLight(), guarded map.setSky(), and live zill-cool sun/shade/ac coloring (#E8A33D/#0D9488/#0284C7 with #FFFDF9 casing and AC stripe): pass
+  - Click-to-pick anywhere (A -> B -> reset A), draggable A/B markers (fixed synthetic click after dragend and fitBounds camera jump), clearing presetId/hubTarget: pass
+  - Shadow GeoJSON cache keyed by zone|season|minutes with 33 ms trailing throttle and 150 ms trailing route throttle with immediate flush on slider commit: pass
+  - All 12 new UI components (ControlPanel, PresetPills, ModeSelector, HubButton, MethodLink, ComparisonCard, ExposureBar, RouteTable, Legend, MethodSheet, BottomSheet, TopBar) + App wiring: pass
+  - zill-hubs eligible pins, combined popup for co-located DMCC hubs with "Delivery riders only", "Listed for summer 2026" and Source links, and "Find a cooling hub" routing (verified both 0 s at station and 6 min 34 s mid-street): pass
+  - Heat mode shows extra walking time and "more direct sun" when sunReductionPct < 0 (verified d4 summer 12:25 +25% and m4 summer 16:00 +7%): pass
+  - MethodSheet includes Checkpoint A "Indoor opening hours are partly assumed and may change" note, traps Tab/Shift+Tab focus, closes on Escape and restores focus: pass
+  - Mobile 390x844 TopBar + BottomSheet peek/expand (collapsed 268 px, expanded 608 px), >= 44 px touch targets (including transparent 44 px range input track overlay), dvh, zero horizontal scroll, attribution clear of sheet in both states: pass
+  - All 8 presets, all 3 modes, night state, d1 summer 09:00 no-path banner, zero panel overlaps at 1440x900, and zero console errors: pass
+  - tests/fixtures/field-observations.json ([]) and tests/fieldCheck.test.ts added; npm run fieldcheck exits 0: pass
+  - docs/SPEC.md, src/types/geo.ts, scripts/check-guardrails.mjs, .agents/ unchanged; no new dependencies: pass
+  - npm run typecheck / guardrails / test / build all exit 0: pass
+- Deviations from SPEC:
+  - Authorized owner upgrades on top of Phase 5 blueprint: landing state changed to downtown/summer/960/heat/d2; height-graded buildings, directional map.setLight(), guarded map.setSky(), sun/shade/ac live zill-cool coloring; draggable A/B pins; 33 ms shadow / 150 ms route throttles with zone|season|minutes cache.
+  - Co-located hubs at DMCC Metro (dmcc-metro + dmcc-riders-summer) render together inside one MapLibre popup separated by a divider so both entries are clickable in Rider + Summer mode.
+  - DurationHeadline renders numeric digits in monospace and units ("min", "s") in sans-serif so the 28 px headline strictly honours the "monospace for numbers only" guardrail.
+  - fitKey uses a fitSeq incremented only on zone/preset changes (plus hub target toggle) so dragging markers or clicking custom points never yanks the camera away.
+  - Removed backdrop-blur from Banner so only the three floating panels blur (<= 8 px).
+  - SunSlider places the visual daylight/night bar on a sibling track behind a transparent 44 px range input on mobile so the actual input hit area is >= 44 px.
+  - Mobile attribution shifts above the expanded BottomSheet via .zill-sheet-open CSS class.
+  - App renders desktop OR mobile tree via matchMedia('(min-width: 900px)') to prevent duplicate radio groups and aria-live announcements.
+- Needs the owner:
+  - Populate tests/fixtures/field-observations.json from street-level imagery or outdoor photos before Phase 6 field check (docs/FIELD_CHECK.md).
+  - Note: in Downtown d2 Heat mode, synchronous compareRoutes runs up to ~180 ms when the 150 ms throttle fires during a slider sweep (median still 16.7 ms; p95 100-116.6 ms). Consider whether to offload to a Web Worker only if it feels noticeable on slower hardware.
+  - Ready to review visual styling before Phase 6 (hardening, README, AI disclosure, FIELD_CHECK, DEMO, and Vercel deploy).
+- Next: Phase 6
+
 ## Phase 4: Map, 3D shadows and live time slider (2026-12-27)
 - Commit: 1abb3fb "feat(map): render 3D shadows and live routes with time slider"
 - typecheck / guardrails / build: pass / pass / pass
