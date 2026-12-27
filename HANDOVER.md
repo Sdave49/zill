@@ -2,6 +2,30 @@
 
 Phase records, newest first.
 
+## Phase 6: Open-imagery shadow check, full QA gate, and submission docs (2026-12-27)
+- Commit: 69d3158 "docs: add README, AI disclosure, field check and demo script"
+- typecheck / guardrails / build: pass / pass / pass
+- Tests: 51/51 in 10 files (npm run fieldcheck passes: 4/8 hits, 50.0%; npm run audit passes: 96 rows, 6 expected no-path rows on d1/d2 summer 09:00)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23% (654/1051)
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46% (556/1040)
+        hubs 2713 B, 8/8 verified hubs
+        dist JS: index-MACf8um0.js 1,315,566 B (limit 1,600,000 B)
+- Engine timing: 6,400-node grid search 76.43 ms (limit 150 ms)
+- Definition of Done:
+  - Open street-level imagery shadow check (`tests/fixtures/field-observations.json`, 8 EXIF-timestamped Wikimedia Commons photos: 4 Marina, 4 Downtown; 6 cross-checked against GPSTimeStamp UTC, 2 verified via GPSImgDirection + shadow geometry; `tests/fieldCheck.test.ts` prints `place` and `sourceUrl`): pass — hit rate 4/8 (50.0%: Downtown 3/4, Marina 1/4), all 4 misses kept and diagnosed in `docs/FIELD_CHECK.md`
+  - QA gate commands (`npm ci`, `typecheck`, `guardrails`, `test`, `build`, `audit`, file/JS budgets, `src/` sweep): pass (0 app TODO/FIXME/`any`/`@ts-ignore`/`console.log`/lorem/coming soon; only `shadow.ts:36` English prose match for "any")
+  - Browser QA on `http://127.0.0.1:4173` (preview) AND `https://zill-mocha.vercel.app` (live) at 1440x900 and 390x844 (Playwright Chromium + built-in browser live check): pass — 0 console errors, 0 reload 404s, all 8 presets route cleanly with zero NaN/Infinity/-0, all modes/hub/MethodSheet/collapsible panels/`h` shortcut/Map+Satellite+Esri attribution work, slider sweeps both seasons/zones with December night state, `d1` 09:00 `no-path` vs `d4` 09:00 `"Dubai Mall Metro Link is closed until 10:00."` vs `d1` 16:00 open (`14 min 40 s`, `0 s` sun), `d4` 12:25 noon overhead banner, blocked `tiles.openfreemap.org` fallback, blocked `arcgisonline.com` Esri revert without false banner, blocked `/data/marina.json` retry recovery, keyboard Tab + ArrowRight/ArrowLeft slider, 390x844 zero horizontal scroll (collapsed/expanded/Satellite)
+  - Submission docs (`README.md`, `docs/FIELD_CHECK.md`, `docs/AI_USE.md`, `docs/DEMO.md`) + 3 committed screenshots (`docs/screenshots/desktop-downtown-d2.png`, `docs/screenshots/desktop-collapsed-golden-hour.png`, `docs/screenshots/mobile-downtown-d2.png`): pass
+  - No code defects requiring a fix commit; `docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/` untouched; zero new dependencies: pass
+- Deviations from SPEC:
+  - Shadow validation uses 8 public EXIF-timestamped Wikimedia Commons street-level photographs instead of personal field photography, documented explicitly in `docs/FIELD_CHECK.md` and `docs/AI_USE.md`.
+  - On `d1` at `09:00`, `selectNotice` displays `no-path` ahead of `link-closed` (locked Phase 4 priority order), while `d4` at `09:00` displays `"Dubai Mall Metro Link is closed until 10:00."`; noted explicitly in `docs/DEMO.md`.
+  - Upstream OpenFreeMap Liberty worker logs 3 non-app warnings (`Expected value to be of type number, but found null instead.` inside `blob:` style worker).
+- Needs the owner:
+  - Ready for Claude Checkpoint B review before final hackathon submission/video recording.
+  - Note: temporary DMCC Metro rider rest area listing is for summer 2026 only (2027 status unknown).
+- Next: Checkpoint B (Claude review)
+
 ## Phase 5.5: Collapsible panels, dynamic sky sunrays, clouds and 3D lighting polish (2026-12-27)
 - Commit: 2c6f81d "feat(ui): add collapsible panels, dynamic sky sunrays, clouds and 3D lighting polish"
 - typecheck / guardrails / build: pass / pass / pass
