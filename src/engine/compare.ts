@@ -13,12 +13,13 @@ import type {
   SunState,
 } from '../types/geo';
 import { MAX_DETOUR, MODE_WEIGHTS, SNAP_MAX_M, WALK_SPEED } from './constants';
+import { HAVERSINE_PER_PROJECTED_M } from './projection';
 import { buildAdjacency, computeIrradiance, isHubEligible, type RuntimeGraphEdge, type ZoneRuntime } from './runtime';
 import { searchPath, type SearchResult } from './search';
-import { nearestNode } from './snap';
+import { nearestNode, type SnapResult } from './snap';
 import { getSunState } from './solar';
 
-const HEURISTIC_SLACK = 0.999;
+const HEURISTIC_SLACK = 0.999 * HAVERSINE_PER_PROJECTED_M;
 const MAX_PENALTY_HALVINGS = 3;
 const MIN_SUN_FOR_PCT = 10;
 
@@ -176,14 +177,32 @@ function buildRouteResult(
   };
 }
 
+/** Nearest node that has at least one edge open at the queried time. */
+function snapOpen(
+  runtime: ZoneRuntime,
+  adjacency: readonly (readonly RuntimeGraphEdge[])[],
+  point: LngLat,
+): SnapResult | null {
+  return nearestNode(
+    runtime.localNodes,
+    runtime.projection.toLocal(point),
+    SNAP_MAX_M,
+    (id) => adjacency[id]!.length > 0,
+  );
+}
+
 /**
  * Compares the shortest open walk against the mode-weighted shade/AC/streak-capped route.
  * Both routes share the exact same open edges.
  */
 export function compareRoutes(runtime: ZoneRuntime, query: RouteQuery): ComparisonOutcome {
   const { season, minutes, mode, from, to } = query;
-  const fromSnap = nearestNode(runtime.localNodes, runtime.projection.toLocal(from), SNAP_MAX_M);
-  const toSnap = nearestNode(runtime.localNodes, runtime.projection.toLocal(to), SNAP_MAX_M);
+  const sun = getSunState(season, minutes, runtime.dataset.meta.center);
+  const irradiance = computeIrradiance(season, sun);
+  const adjacency = buildAdjacency(runtime, season, minutes, mode, sun);
+
+  const fromSnap = snapOpen(runtime, adjacency, from);
+  const toSnap = snapOpen(runtime, adjacency, to);
   if (!fromSnap || !toSnap) {
     return { ok: false, reason: 'no-path' };
   }
@@ -191,9 +210,6 @@ export function compareRoutes(runtime: ZoneRuntime, query: RouteQuery): Comparis
     return { ok: false, reason: 'same-point' };
   }
 
-  const sun = getSunState(season, minutes, runtime.dataset.meta.center);
-  const irradiance = computeIrradiance(season, sun);
-  const adjacency = buildAdjacency(runtime, season, minutes, mode, sun);
   const goals = new Set<number>([toSnap.nodeId]);
   const goalPoint = runtime.localNodes[toSnap.nodeId]!;
 
@@ -230,8 +246,25 @@ export function compareRoutes(runtime: ZoneRuntime, query: RouteQuery): Comparis
       irradiance,
       capSec: cap,
     });
-    if (candidate && sumPhysicalLengthM(adjacency, candidate.path) <= maxLengthM) {
-      accepted = candidate;
+    if (!candidate) continue;
+    let fitting: SearchResult | null = candidate;
+    if (sumPhysicalLengthM(adjacency, candidate.path) > maxLengthM) {
+      // The cheapest route under this cap is too long. The cap is still feasible if the
+      // shortest route under it fits the budget.
+      fitting = Number.isFinite(cap)
+        ? searchPath({
+            adjacency,
+            from: fromSnap.nodeId,
+            goals,
+            heuristic: (node) => HEURISTIC_SLACK * straightLine(runtime.localNodes[node]!, goalPoint),
+            weights: SHORTEST_WEIGHTS,
+            irradiance,
+            capSec: cap,
+          })
+        : null;
+    }
+    if (fitting && sumPhysicalLengthM(adjacency, fitting.path) <= maxLengthM) {
+      accepted = fitting;
       streakCapSec = Number.isFinite(cap) ? cap : null;
       break;
     }
@@ -289,16 +322,21 @@ export function compareRoutes(runtime: ZoneRuntime, query: RouteQuery): Comparis
  */
 export function routeToNearestHub(runtime: ZoneRuntime, query: HubQuery): HubRoute | null {
   const { season, minutes, mode, from } = query;
-  const fromSnap = nearestNode(runtime.localNodes, runtime.projection.toLocal(from), SNAP_MAX_M);
+  const sun = getSunState(season, minutes, runtime.dataset.meta.center);
+  const irradiance = computeIrradiance(season, sun);
+  const adjacency = buildAdjacency(runtime, season, minutes, mode, sun);
+
+  const fromSnap = snapOpen(runtime, adjacency, from);
   if (!fromSnap) return null;
 
   const goals = new Set<number>();
   const hubByNode = new Map<number, CoolingHub>();
   for (let i = 0; i < runtime.hubs.length; i++) {
     const hub = runtime.hubs[i]!;
-    const nodeId = runtime.hubNodeIds[i]!;
-    if (nodeId === null) continue;
     if (!isHubEligible(hub, season, minutes, mode)) continue;
+    const hubSnap = snapOpen(runtime, adjacency, hub.location);
+    if (!hubSnap) continue;
+    const nodeId = hubSnap.nodeId;
     goals.add(nodeId);
     const existing = hubByNode.get(nodeId);
     if (!existing || (mode === 'rider' && hub.access === 'riders' && existing.access !== 'riders')) {
@@ -306,10 +344,6 @@ export function routeToNearestHub(runtime: ZoneRuntime, query: HubQuery): HubRou
     }
   }
   if (goals.size === 0) return null;
-
-  const sun = getSunState(season, minutes, runtime.dataset.meta.center);
-  const irradiance = computeIrradiance(season, sun);
-  const adjacency = buildAdjacency(runtime, season, minutes, mode, sun);
 
   const result = searchPath({
     adjacency,

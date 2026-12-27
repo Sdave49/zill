@@ -1,6 +1,8 @@
 import type { LngLat, LocalPoint } from '../types/geo';
 
 const METRES_PER_DEG = 111319.49;
+/** Edge lengths are haversine metres (R = 6,371,000), slightly shorter than projected metres. */
+export const HAVERSINE_PER_PROJECTED_M = (6_371_000 * Math.PI) / 180 / METRES_PER_DEG;
 const RAD = Math.PI / 180;
 
 export interface Projection {

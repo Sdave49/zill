@@ -68,7 +68,7 @@ describe('preset audit', () => {
           const timeLabel = `${slot.season} ${formatClock(slot.minutes)}`;
           if (!outcome.ok) {
             noPathNotes.push(`${preset.id} ${timeLabel} ${mode}: ${outcome.reason}`);
-            if (!(preset.zone === 'downtown' && slot.minutes < 600)) {
+            if (!((preset.id === 'd1' || preset.id === 'd2') && slot.minutes < 600)) {
               unexpectedFailures.push(`${preset.id} ${timeLabel} ${mode}: ${outcome.reason}`);
             }
             lines.push(

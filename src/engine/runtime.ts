@@ -7,13 +7,12 @@ import type {
   SunState,
   ZoneDataset,
 } from '../types/geo';
-import { HUB_NEAR_M, SEASONS, SNAP_MAX_M } from './constants';
+import { HUB_NEAR_M, SEASONS } from './constants';
 import { createExposureCache, type ExposureCache } from './exposure';
 import { isInSeason, isOpen } from './hours';
 import { createProjection, type Projection } from './projection';
 import type { GraphEdge } from './search';
 import type { Footprint } from './shadow';
-import { nearestNode } from './snap';
 import { getSunState } from './solar';
 import { createBuildingIndex, type BuildingIndex } from './spatialIndex';
 
@@ -32,7 +31,6 @@ export interface ZoneRuntime {
   readonly exposureCache: ExposureCache;
   readonly hubs: readonly CoolingHub[];
   readonly localHubs: readonly LocalPoint[];
-  readonly hubNodeIds: readonly (number | null)[];
   readonly edgeNearHubs: readonly (readonly number[])[];
   buildAdjacency: (
     season: SeasonId,
@@ -58,31 +56,23 @@ export function computeIrradiance(season: SeasonId, sun: SunState): number {
   return SEASONS[season].heatScale * (0.35 + 0.65 * Math.sin(sun.altitudeDeg * RAD));
 }
 
-function makeLazyEdge(
-  to: number,
-  lengthM: number,
-  ac: boolean,
-  nearHub: boolean,
-  edgeIndex: number,
-  forward: boolean,
-  exposureCache: ExposureCache,
-  sun: SunState,
-): RuntimeGraphEdge {
-  let cached: EdgeExposure | undefined;
-  return {
-    to,
-    lengthM,
-    ac,
-    nearHub,
-    edgeIndex,
-    forward,
-    get exposure(): EdgeExposure {
-      if (cached === undefined) {
-        cached = exposureCache.getExposure(edgeIndex, forward, sun);
-      }
-      return cached;
-    },
-  };
+/** One shared prototype getter is much cheaper than a fresh accessor on every edge object. */
+class LazyEdge implements RuntimeGraphEdge {
+  private cached: EdgeExposure | undefined = undefined;
+  constructor(
+    readonly to: number,
+    readonly lengthM: number,
+    readonly ac: boolean,
+    readonly nearHub: boolean,
+    readonly edgeIndex: number,
+    readonly forward: boolean,
+    private readonly exposureCache: ExposureCache,
+    private readonly sun: SunState,
+  ) {}
+  get exposure(): EdgeExposure {
+    this.cached ??= this.exposureCache.getExposure(this.edgeIndex, this.forward, this.sun);
+    return this.cached;
+  }
 }
 
 /**
@@ -115,8 +105,8 @@ export function buildAdjacency(
       }
     }
 
-    adj[edge.a]!.push(makeLazyEdge(edge.b, edge.lengthM, ac, nearHub, i, true, exposureCache, sunState));
-    adj[edge.b]!.push(makeLazyEdge(edge.a, edge.lengthM, ac, nearHub, i, false, exposureCache, sunState));
+    adj[edge.a]!.push(new LazyEdge(edge.b, edge.lengthM, ac, nearHub, i, true, exposureCache, sunState));
+    adj[edge.b]!.push(new LazyEdge(edge.a, edge.lengthM, ac, nearHub, i, false, exposureCache, sunState));
   }
   return adj;
 }
@@ -136,10 +126,6 @@ export function createRuntime(dataset: ZoneDataset, hubs: readonly CoolingHub[])
 
   const zoneHubs = hubs.filter((hub) => hub.zone === dataset.meta.id);
   const localHubs = zoneHubs.map((hub) => projection.toLocal(hub.location));
-  const hubNodeIds = localHubs.map((point) => {
-    const snapped = nearestNode(localNodes, point, SNAP_MAX_M);
-    return snapped ? snapped.nodeId : null;
-  });
 
   const hubNearSq = HUB_NEAR_M * HUB_NEAR_M;
   const edgeNearHubs: number[][] = dataset.edges.map((edge) => {
@@ -165,7 +151,6 @@ export function createRuntime(dataset: ZoneDataset, hubs: readonly CoolingHub[])
     exposureCache,
     hubs: zoneHubs,
     localHubs,
-    hubNodeIds,
     edgeNearHubs,
     buildAdjacency(
       season: SeasonId,

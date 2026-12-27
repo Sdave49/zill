@@ -28,8 +28,9 @@ export function pointInRing(p: LocalPoint, ring: readonly LocalPoint[]): boolean
   return inside;
 }
 
-function segmentsCross(a: LocalPoint, b: LocalPoint, c: LocalPoint, d: LocalPoint): boolean {
-  return cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0;
+/** Half-open across the ray (on the line counts as one side), so a ray through a vertex still hits a wall. */
+function rayCrossesWall(p: LocalPoint, q: LocalPoint, c: LocalPoint, d: LocalPoint): boolean {
+  return cross(p, q, c) > 0 !== cross(p, q, d) > 0 && cross(c, d, p) * cross(c, d, q) < 0;
 }
 
 /** Exact for any flat-roofed footprint: walk from p toward the sun and see whether a wall is in the way. */
@@ -37,7 +38,7 @@ export function isShadedBy(p: LocalPoint, sun: SunPosition, b: Footprint): boole
   if (pointInRing(p, b.ring)) return true;
   const [dx, dy] = shadowOffset(b.heightM, sun);
   const q: LocalPoint = [p[0] - dx, p[1] - dy];
-  return b.ring.some((c, i) => segmentsCross(p, q, c, b.ring[(i + 1) % b.ring.length]!));
+  return b.ring.some((c, i) => rayCrossesWall(p, q, c, b.ring[(i + 1) % b.ring.length]!));
 }
 
 /** Andrew's monotone chain, counter-clockwise. Used to DRAW shadows only, never to route. */

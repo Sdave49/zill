@@ -12,11 +12,13 @@ export function nearestNode(
   nodes: readonly LocalPoint[],
   target: LocalPoint,
   maxDistM = Infinity,
+  accept?: (nodeId: number) => boolean,
 ): SnapResult | null {
   let bestId = -1;
   let bestDistSq = maxDistM === Infinity ? Infinity : maxDistM * maxDistM;
   const [tx, ty] = target;
   for (let i = 0; i < nodes.length; i++) {
+    if (accept && !accept(i)) continue;
     const [nx, ny] = nodes[i]!;
     const dx = nx - tx;
     const dy = ny - ty;

@@ -104,7 +104,8 @@ describe('compareRoutes', () => {
     if (!outcome.ok) return;
     expect(outcome.value.identical).toBe(true);
     expect(outcome.value.cool.lengthM).toBe(100);
-    expect(outcome.value.streakCapSec).toBeNull();
+    expect(outcome.value.cool.longestSunSec).toBeLessThanOrEqual(90);
+    expect(outcome.value.streakCapSec).toBe(90);
   });
 
   it('picks a heat streak cap within 1.6x and skips closed indoor edges for both routes', () => {
