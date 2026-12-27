@@ -1,1 +1,22 @@
-{}
+{
+  "way/204267696": {
+    "cover": "indoor-ac",
+    "hours": { "openMin": 600, "closeMin": 1380 }
+  },
+  "way/47517411": {
+    "cover": "indoor-ac",
+    "hours": { "openMin": 300, "closeMin": 1440 }
+  },
+  "way/700932968": {
+    "cover": "indoor-ac",
+    "hours": { "openMin": 300, "closeMin": 1440 }
+  },
+  "way/700932969": {
+    "cover": "indoor-ac",
+    "hours": { "openMin": 300, "closeMin": 1440 }
+  },
+  "way/237251660": {
+    "cover": "covered",
+    "hours": null
+  }
+}
