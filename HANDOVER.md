@@ -2,6 +2,39 @@
 
 Phase records, newest first.
 
+## Phase 5.5: Collapsible panels, dynamic sky sunrays, clouds and 3D lighting polish (2026-12-27)
+- Commit: 2c6f81d "feat(ui): add collapsible panels, dynamic sky sunrays, clouds and 3D lighting polish"
+- typecheck / guardrails / build: pass / pass / pass
+- Tests: 51/51 in 10 files (no skipped/focused tests)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23%
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46%
+        hubs 2713 B, 8/8 verified hubs (unchanged from Phase 2)
+- Engine timing: 6,400-node grid search 88.02 ms (limit 150 ms);
+                 Playwright slider sweep July 15 (1440x900, AMD Radeon D3D11 hardware WebGL, 85 ms/step):
+                 Marina m3 commuter cold 586 frames (min 16.5 ms, median 16.7 ms, p95 50.1 ms, max 133.3 ms, avg 26.25 ms);
+                 Marina m3 commuter cached 670 frames (min 16.5 ms, median 16.7 ms, p95 50.0 ms, max 133.3 ms, avg 23.21 ms);
+                 Downtown d2 heat cold 364 frames (min 16.6 ms, median 66.6 ms, p95 166.7 ms, max 266.6 ms, avg 77.65 ms);
+                 Downtown d2 heat cached 483 frames (min 16.5 ms, median 33.4 ms, p95 149.9 ms, max 216.6 ms, avg 55.69 ms)
+- Definition of Done:
+  - Collapsible desktop ControlPanel and ComparisonCard with 36x36 px hit areas, aria-expanded/aria-label, collapsed frosted pills ("Controls" left, computed headline e.g. "71% less sun" right), default open on load, mobile BottomSheet intact: pass
+  - Keyboard shortcut `h` (desktop, ignored when typing in text inputs/selects/textarea/contentEditable or MethodSheet open, works from range/radio controls) toggles both panels together: pass
+  - Dynamic sun-synced map.setSky (sky-color, horizon-color, fog-color, fog-ground-blend, horizon-fog-blend, sky-horizon-blend, atmosphere-blend) + natural slate-navy night sky (no purple/indigo neon) + MapView maxPitch 72: pass
+  - Imperative GPU-composited SkyOverlay (zero per-frame React re-renders, pre-baked day/warm solar bloom & ray layers toggled by opacity/transform only, 4 soft radial-gradient cirrus wisps with no runtime blur pass, disabled under prefers-reduced-motion, hidden cleanly at night and faded away from sun / flat pitch): pass
+  - Refined zill-buildings palette (#E8E1D5 -> #D8D4CA -> #C5CED8 -> #9FB8CF -> #8BAAC7, vertical gradient, opacity 0.9) and stronger map.setLight (intensity 0.72, #FFE6BD < 22 deg, #FFFFFF midday, #8FA4C2 night): pass
+  - Esri World Imagery URL checked against scripts/check-guardrails.mjs (allowed); added Map / Satellite toggle (solid warm paper pill, defaults to Map for superior shadow/route contrast, Satellite one click away) with `© Esri, Maxar, Earthstar Geographics` attribution appended only when Satellite is active, wrapped cleanly below Legend on desktop: pass
+  - Fallback checks: blocked arcgisonline.com disables Satellite and reverts to Map without triggering false tiles-down banner; blocked tiles.openfreemap.org triggers tiles-down banner and hides BasemapToggle: pass
+  - Playwright 1440x900 and 390x844 checks: zero overlaps (desktop Map, desktop Satellite, mobile Map/Satellite/open sheet), zero horizontal overflow, zero console errors: pass
+  - docs/SPEC.md, src/types/geo.ts, scripts/check-guardrails.mjs, .agents/ unchanged; no new dependencies or API keys: pass
+- Deviations from SPEC:
+  - Authorized owner Phase 5.5 polish pass before Phase 6.
+  - Default basemap kept as Map (not Satellite) after comparing both in Playwright at 1440x900 because warm-paper Map keeps shadows and routes substantially crisper than aerial imagery while Satellite remains one click away.
+  - BasemapToggle uses solid `#FFFDF9` surface (no backdrop blur) so only the three floating panels blur (<= 8 px), and hides on mobile when BottomSheet is expanded to prevent clutter/overlap.
+  - MapLibre `sourcedata` checks `event.tile?.state === 'loaded'` before marking satellite tiles loaded, avoiding a false positive when `zill-satellite` initializes hidden.
+- Needs the owner:
+  - Pre-existing untracked/modified `.gitignore` entry (`.vercel`) was left untouched and not committed.
+  - Ready for Phase 6 (hardening, README, AI disclosure, FIELD_CHECK, DEMO, and Vercel deploy).
+- Next: Phase 6
+
 ## Phase 5: Routing UI, architectural 3D lighting, draggable pins and mobile sheet (2026-12-27)
 - Commit: 225c68c "feat(ui): add full routing UI, architectural 3D lighting, draggable pins and mobile sheet"
 - typecheck / guardrails / build: pass / pass / pass
