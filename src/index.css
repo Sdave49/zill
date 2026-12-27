@@ -34,3 +34,61 @@
     line-height: 1.25rem;
   }
 }
+
+.zill-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--color-line);
+  outline: none;
+}
+
+.zill-slider:focus-visible {
+  outline: 2px solid var(--color-oasis);
+  outline-offset: 3px;
+}
+
+.zill-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: var(--color-ink);
+  border: 2px solid #FFFDF9;
+  box-shadow: 0 1px 2px rgb(28 36 48 / 0.25);
+  cursor: pointer;
+}
+
+.zill-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background-color: var(--color-ink);
+  border: 2px solid #FFFDF9;
+  box-shadow: 0 1px 2px rgb(28 36 48 / 0.25);
+  cursor: pointer;
+}
+
+.maplibregl-ctrl-attrib {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--color-muted);
+  background-color: var(--color-panel) !important;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  margin: 0 12px 12px 0 !important;
+  padding: 2px 8px !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--color-muted);
+}
+
+.maplibregl-ctrl-attrib a:focus-visible {
+  outline: 2px solid var(--color-oasis);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
