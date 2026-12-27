@@ -2,6 +2,50 @@
 
 Phase records, newest first.
 
+## Checkpoint A: Audit fixes (2026-12-27)
+- Commit: f4968fc "fix(engine): close cap, snap, shadow and heuristic audit gaps"
+- typecheck / guardrails / build: pass / pass / pass
+- Tests: 50/50 in 9 files
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23%
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46%
+        hubs 2713 B, 8/8 verified hubs
+- Engine timing: 6,400-node grid search 93.84 ms in final verify (67.83 ms in first verify; limit 150 ms);
+                 standalone npm run audit (96 rows, 2,914 ms test / 3.45 s total):
+                 shadows marina 7.9-28.6 ms / downtown 7.9-17.6 ms;
+                 compareRoutes 3.3-130.5 ms (marina 5.5-119.6 ms, downtown 3.3-130.5 ms; 11/96 rows > 50 ms; min d1 summer 09:00 heat, max d2 winter 16:00 commuter)
+- Definition of Done:
+  - regressions.test.ts added, confirmed exactly 5/5 new tests failed first (45/50 passing), now 50/50 passing: pass
+  - shadow.ts half-open rayCrossesWall, projection.ts HAVERSINE_PER_PROJECTED_M + HEURISTIC_SLACK, snap.ts accept predicate + compare.ts snapOpen, cap-ladder shortest-under-cap retry, runtime.ts LazyEdge + hubNodeIds removal: pass
+  - compare.test.ts single assertion updated (longestSunSec <= 90, streakCapSec === 90): pass
+  - presets.ts reordered only to m3, m4, m2, m1, d2, d4, d1, d3: pass
+  - tests/presetAudit.test.ts exemption narrowed to d1 and d2 before 600 min: pass
+  - docs/SPEC.md, src/types/geo.ts, .agents/ unchanged; no new dependencies, edges, or coordinates: pass
+  - Step 6 way/446646206 check run in temporary test, then deleted: pass
+  - npm run verify exits 0 (50/50 in 9 files): pass
+- Authorised departures from SPEC:
+  - (a) Cap-ladder retry step (SPEC §8): when the cheapest route under a finite cap exceeds 1.6x shortest length, retry `searchPath` with `SHORTEST_WEIGHTS` under the same cap so a within-budget capped route is still found.
+  - (b) One assertion changed in `src/engine/__tests__/compare.test.ts` (`enforces 1.6x MAX_DETOUR against physical lengthM`): replaced `expect(outcome.value.streakCapSec).toBeNull()` with `expect(outcome.value.cool.longestSunSec).toBeLessThanOrEqual(90)` and `expect(outcome.value.streakCapSec).toBe(90)` (100 m at 1.35 m/s is 74.1 s <= 90 s).
+  - (c) `src/engine/shadow.ts` uses half-open `rayCrossesWall` instead of `segmentsCross` from `references/engine-core.ts`, so a sun ray entering and leaving a footprint through vertices still hits a wall.
+- Remaining no-path rows (6/96):
+  - `d2 summer 09:00 commuter: no-path`, `d2 summer 09:00 rider: no-path`, `d2 summer 09:00 heat: no-path`
+  - `d1 summer 09:00 commuter: no-path`, `d1 summer 09:00 rider: no-path`, `d1 summer 09:00 heat: no-path`
+  - (`d3` and `d4` now route at summer 09:00 in all three modes: `d3` 159 m / 115 s sun; `d4` 1,147 m / 419 s sun in commuter and rider, 1,286 m / 453 s sun and 275 s longest streak under cap 300 s, `-8%` in heat.)
+- Step 6 (`d4` summer 16:00 commuter, `way/446646206`, `heightM: 828`, `heightSource: "override"`, temporary test deleted):
+  - As is: shortest sun 262.3 s (1,040.3 m, max 137.5 s), cool sun 129.7 s (1,056.5 m, max 81.4 s), `sunReductionPct` 51%
+  - Filtered out: shortest sun 296.2 s (1,040.3 m, max 137.5 s), cool sun 163.6 s (1,056.5 m, max 81.4 s), `sunReductionPct` 45%
+- Phase 4 requirements:
+  - At night draw only the shortest route and ignore `streakCapSec`.
+  - If a route's first or last coordinate is visibly away from its pin, show the gap and say the route ends at the nearest open point.
+  - Tell "pin is over 150 m from a walkway" apart from "no open route at this time".
+  - Heat mode must show extra time, and "more sun" when total sun rises.
+  - The method panel says indoor opening hours are partly assumed.
+  - Measure slider drag in the browser with the 80 ms trailing throttle.
+- Needs the owner:
+  - Review whether `way/446646206` (Burj Khalifa 828 m override) stays alongside the 35 overlapping `building:part` footprints (Step 6 delta: 33.9 s sun on both routes, 51% vs 45% reduction).
+  - Confirm `d1` and `d2` staying `no-path` before 10:00 (and `d3`/`d4` snapping to the nearest open node at 09:00) is acceptable.
+  - Note negative total-sun % rows where a streak cap trades total sun for a shorter unbroken stretch: `m3` summer 09:00 heat (`-1%`, max 413 -> 285 s), `m4` summer 16:00 heat (`-7%`, max 185 -> 65 s), `d4` summer 09:00 heat (`-8%`, max 315 -> 275 s), `d4` summer 12:25 heat (`-25%`, max 518 -> 283 s).
+- Next: Phase 4
+
 ## Phase 3: Shadow index, exposure cache, router and audit (2026-12-27)
 - Commit: ab216af "feat(engine): add spatial index, exposure cache, router and audit"
 - typecheck / guardrails / build: pass / pass / pass
