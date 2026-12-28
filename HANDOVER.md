@@ -2,6 +2,34 @@
 
 Phase records, newest first.
 
+## Shade Gap Step 2.5: Cinematic architectural look pass and bug fixes (2026-12-28)
+- Commit: 4d1274c "feat(visual): add facade textures, grounding AO, filmic lighting and bug fixes"
+- Branch: feat/shade-gap (not merged or pushed to master)
+- typecheck / guardrails / build: pass / pass / pass (built in 1.48 s)
+- Bundle JS: `index-rmOXmOWl.js` 1,394,044 B + `shadeGap.worker-DPo95D4J.js` 26,234 B = 1,420,278 B (limit 1,600,000 B; 179,722 B remaining)
+- Tests: 78/78 in 15 files (`npm run verify` exit 0; 0 skipped/focused tests)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23% (unchanged)
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46% (unchanged)
+        hubs 2713 B, 8/8 verified hubs (unchanged)
+- Engine timing: 6,400-node grid search 86.78 ms in final `npm run verify` (limit 150 ms)
+- Definition of Done:
+  - Bug fixes: 1-decimal canopy lengths reconciling visibly (`20.5 m + 37.5 m + 36.8 m = 94.8 m total`; further options `#4 +6 39.3 m`, `#5 +6 33.9 m`), occlusion-minimizing witness camera framing (`chooseWitnessCameraAngle` bearing + raised pitch), smooth `#F6F1E6` first-paint ground plane + `fadeDuration: 240`: pass
+  - Procedural `128x128` offscreen canvas facade textures (`src/map/facadeTextures.ts`) for 3 Route tiers (limestone low/mid, curtain-wall high) and 6 Shade Gap category frosted grids, re-registered on `style.load` and offline fallback, paired with thin matte solid architectural roof/parapet caps (`h` to `h + 0.35 m`) to eliminate waffle-grid roofs: pass
+  - Grounding contact AO collars (`zill-buildings-ao`, `zill-sg-bldg-ao`, blurred 9 px `#1A2B36` at 0.14 opacity, dimmed to 0.05 on Satellite): pass
+  - Additive `computeRenderLook(sun)` in `src/map/theme.ts` preserving `computeMapTheme()` for existing `theme.test.ts`: deeper shadow fill (`0.34` midday `#1E2E3C`, `0.36` dawn `#2E3B4E`, `0.42` golden `#282436`), stronger directional key light (`0.68-0.85`, golden `#FFC478`), atmospheric haze/mist, deeper glass water + `zill-water-rim` shoreline highlight: pass
+  - Sculptural louvered canopy pavilions (paired `#C99A3E` fascia beams, transverse `#FFF3D6` roof louver slats, `#B0883C` ground line and alternating posts; #4/#5 at 45% opacity): pass
+  - Filmic static SVG `feTurbulence` grain (`0.025` opacity) + subtle edge vignette + `Orbit` toggle (`2.5 deg/sec`, also `o` hotkey in hidden-chrome mode, instant cancel on pointer/wheel/touch/key/tab/zone/click, disabled under `prefers-reduced-motion`): pass
+  - 7 fresh screenshots captured and inspected in `docs/screenshots/step25/` (0 console errors, 0 page errors; Shade Gap `blur=3`, `85.2%` uncovered, ledger `227 px / 260 px` no overflow; Route `blur=2`, `RouteTable` unclipped at `324 px`; mobile collapsed `blur=2`, `73.93%` open canvas): pass
+  - Frozen files (`docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/`, `public/data/`, `src/engine/`, existing tests) untouched; zero new dependencies: pass
+- Deviations from SPEC:
+  - Kept `computeMapTheme(sun)` untouched and added `computeRenderLook(sun)` so existing `src/map/__tests__/theme.test.ts` remains unchanged and passing.
+  - Added solid matte roof-cap extrusion layers (`h` to `h + 0.35 m`) above each textured `fill-extrusion` tier/category because MapLibre GL JS repeats `fill-extrusion-pattern` on flat roofs (which looked grid-patterned on Dubai Mall and the Marina star tower in the initial capture).
+  - Visual note: `01`/`02`/`04`/`05` retain subtle internal overlapping `building:part` faces on Burj Khalifa at `0.88` opacity (zero flicker); `03-witness.png` frames cleanly from the street side with the louvered canopy visible on Al Sarayat Street while the witness outline extends beneath the adjacent tower silhouette.
+- Needs the owner:
+  - Physical phone hardware testing and manual drag checks for Route `A`/`B` pins remain open.
+  - Optional: review `docs/screenshots/step25/` before deciding on PR/submission.
+- Next: Review Step 2.5 screenshots and prepare final submission.
+
 ## Shade Gap Step 2: UI, map theme and Play Day (2026-12-28)
 - Commit: 05b3b5a "feat(ui): add Shade Gap view, time-of-day theme and Play Day"
 - Branch: feat/shade-gap (not merged or pushed to master)
