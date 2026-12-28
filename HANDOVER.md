@@ -2,6 +2,31 @@
 
 Phase records, newest first.
 
+## Shade Gap Step 1: Engine, diagnostics, and Web Worker (2026-12-28)
+- Commit: c6d8961 "feat(engine): add shade gap reach, canopy optimizer and worker"
+- Branch: feat/shade-gap (branched from caf2b7f; not merged or pushed to master)
+- typecheck / guardrails / build: pass / pass / pass (`dist/assets/index-DY6UMejo.js` 1,316.05 kB; built in 1.81 s)
+- Tests: 72/72 in 14 files (`npm run verify` exit 0; `npm run shadegap` exit 0, 1/1 in 49,516 ms)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23% (unchanged)
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46% (unchanged)
+        hubs 2713 B, 8/8 verified hubs (unchanged)
+- Engine timing: 6,400-node grid search 93.87 ms in final `npm run verify` (77.06 ms isolated; transiently 167.18 ms and 216.74 ms under parallel Vitest worker contention on 2 earlier runs; limit 150 ms);
+                 Shade Gap Node.js diagnostics (not phone/browser performance): marina 19 runs min 38.9 / median 1836.1 / max 6937.5 ms; downtown 23 runs min 118.6 / median 500.3 / max 753.9 ms
+- Definition of Done:
+  - Optional `shadowCapM` param (default `SHADOW_CAP_M`) added to `src/engine/shadow.ts` and `src/engine/spatialIndex.ts`: pass
+  - `src/engine/shadeGap/{types,heap,reach,optimize}.ts` + unit tests (7 reach, 5 optimize incl. 8-node regression guard): pass
+  - `src/workers/{shadeGap.protocol,shadeGap.session,shadeGap.worker,shadeGapClient}.ts` + 5 session tests: pass (in-browser worker execution not yet verified; client not imported until Step 2)
+  - `tests/shadeGap.reference.test.ts` (summer 13:00, cap 180 s): pass — Marina 507 dest / 136 no-cap (false: 70 -> 82/88/94, 94.8 m; true: 76 -> 89/97/103, 84.9 m); Downtown 492 dest / 73 no-cap (false: 55 -> 63/66/68; true: 56 -> 64/67/69)
+  - `npm run shadegap` -> `docs/SHADE_GAP_DIAGNOSTICS.md` (A hours counterfactual, B Marina 90 s stations, C OFAT + height x shadowCapM sensitivity with fixed destinations, D Node timings): pass (0 regressions)
+  - `docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/`, `docs/FIELD_CHECK.md`, `public/data/`, `src/ui`, `src/map`, `src/hooks`, `src/state`, `src/App.tsx` untouched; no `docs/FIELD_PREREG_DEC29.md`; no new dependencies; 0 skipped/focused tests: pass
+- Deviations from SPEC:
+  - Owner-authorized Shade Gap Step 1 extension on `feat/shade-gap` (`package.json` adds only `"shadegap"` script).
+  - Pre-existing `src/engine/__tests__/performance.test.ts` showed parallel CPU contention spikes when 14 Vitest workers run concurrently (passed 115.49 ms, 141.87 ms, 93.87 ms, and 77.06 ms isolated; failed 216.74 ms and 167.18 ms on two intermediate runs). Not modified.
+- Needs the owner:
+  - In-browser Web Worker behaviour (`shadeGapClient.ts` / `shadeGap.worker.ts`) is unverified until Step 2 wires UI.
+  - Note: `src/engine/shadeGap/reach.ts` snaps station centre points from `hubs.json`, not surveyed entrances; `allowRevisit: false` with single-scalar `bestStreak` is a conservative heuristic; optimizer is greedy whole-edge only.
+- Next: Shade Gap Step 2 (only on owner instruction)
+
 ## Phase 6: Open-imagery shadow check, full QA gate, and submission docs (2026-12-27)
 - Commit: 69d3158 "docs: add README, AI disclosure, field check and demo script"
 - typecheck / guardrails / build: pass / pass / pass
