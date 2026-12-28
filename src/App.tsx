@@ -96,10 +96,26 @@ export default function App() {
   const [basemap, setBasemap] = useState<BasemapMode>('map');
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [orbiting, setOrbiting] = useState(false);
   const [commitSeq, setCommitSeq] = useState(0);
   const [fitSeq, setFitSeq] = useState(0);
   const isDesktop = useIsDesktop();
   const reducedMotion = useReducedMotion();
+
+  const handleCancelOrbit = useCallback(() => {
+    setOrbiting(false);
+  }, []);
+
+  const handleToggleOrbit = useCallback(() => {
+    if (reducedMotion) return;
+    setOrbiting((prev) => !prev);
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    if (reducedMotion && orbiting) {
+      setOrbiting(false);
+    }
+  }, [reducedMotion, orbiting]);
 
   const handleTilesDown = useCallback(() => {
     setTilesDown(true);
@@ -185,6 +201,7 @@ export default function App() {
 
   const handleTabChange = useCallback(
     (tab: AppTab) => {
+      setOrbiting(false);
       playDay.pause(true);
       dispatch({ type: 'SET_TAB', tab });
     },
@@ -193,6 +210,7 @@ export default function App() {
 
   const handleZoneChange = useCallback(
     (zone: ZoneId) => {
+      setOrbiting(false);
       playDay.pause(true);
       dispatch({ type: 'SET_ZONE', zone });
       setFitSeq((prev) => prev + 1);
@@ -202,6 +220,7 @@ export default function App() {
 
   const handleSeasonChange = useCallback(
     (season: SeasonId) => {
+      setOrbiting(false);
       playDay.pause(true);
       dispatch({ type: 'SET_SEASON', season });
     },
@@ -210,6 +229,7 @@ export default function App() {
 
   const handleMinutesChange = useCallback(
     (minutes: number) => {
+      setOrbiting(false);
       playDay.pause(true);
       dispatch({ type: 'SET_MINUTES', minutes });
     },
@@ -225,6 +245,7 @@ export default function App() {
 
   const handleCapChange = useCallback(
     (capSec: SunLimitSec) => {
+      setOrbiting(false);
       playDay.pause(true);
       dispatch({ type: 'SET_CAP', capSec });
     },
@@ -233,6 +254,7 @@ export default function App() {
 
   const handleModeChange = useCallback(
     (mode: RoutingMode) => {
+      setOrbiting(false);
       playDay.pause(false);
       dispatch({ type: 'SET_MODE', mode });
     },
@@ -241,6 +263,7 @@ export default function App() {
 
   const handlePresetSelect = useCallback(
     (presetId: string) => {
+      setOrbiting(false);
       playDay.pause(false);
       dispatch({ type: 'SELECT_PRESET', presetId });
       setFitSeq((prev) => prev + 1);
@@ -250,6 +273,7 @@ export default function App() {
 
   const handleMapClick = useCallback(
     (point: LngLat) => {
+      setOrbiting(false);
       playDay.pause(false);
       dispatch({ type: 'MAP_CLICK', point });
     },
@@ -274,6 +298,7 @@ export default function App() {
 
   const handleSelectBuilding = useCallback(
     (buildingId: string | null) => {
+      setOrbiting(false);
       playDay.pause(false);
       dispatch({ type: 'SELECT_BUILDING', buildingId });
     },
@@ -309,24 +334,36 @@ export default function App() {
     setRightCollapsed((prev) => !prev);
   }, []);
 
-  // Keyboard shortcuts: `h` hides all chrome (attribution stays visible), `Escape` closes witness.
+  // Keyboard shortcuts: `h` hides chrome (attribution stays visible), `o` toggles Orbit,
+  // `Escape` closes witness, and any other key cancels an active Orbit immediately.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (state.methodOpen) return;
+      const lower = event.key.toLowerCase();
+      if (lower === 'o' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && !isTypingTarget(event.target)) {
+        if (!reducedMotion) {
+          event.preventDefault();
+          setOrbiting((prev) => !prev);
+        }
+        return;
+      }
+      if (lower !== 'h' && orbiting) {
+        setOrbiting(false);
+      }
       if (event.key === 'Escape' && activeTab === 'shadegap' && state.shadeGap.selectedBuildingId) {
         event.preventDefault();
         dispatch({ type: 'SELECT_BUILDING', buildingId: null });
         return;
       }
       if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.key.toLowerCase() !== 'h') return;
+      if (lower !== 'h') return;
       if (isTypingTarget(event.target)) return;
       event.preventDefault();
       dispatch({ type: 'TOGGLE_CHROME_HIDDEN' });
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [state.methodOpen, activeTab, state.shadeGap.selectedBuildingId]);
+  }, [state.methodOpen, activeTab, state.shadeGap.selectedBuildingId, reducedMotion, orbiting]);
 
   const daylight = useMemo(
     () => getDaylight(activeSeason, ZONES[activeZone].center),
@@ -613,6 +650,7 @@ export default function App() {
         fitKey={fitKey}
         commitSeq={commitSeq}
         basemap={tilesDown ? 'map' : basemap}
+        orbiting={orbiting}
         sgCategories={shadeGap.categories}
         sgPrimaryCanopies={shownPrimaryCanopies}
         sgFurtherOptions={shownFurtherOptions}
@@ -624,6 +662,7 @@ export default function App() {
         onMoveFrom={handleMoveFrom}
         onMoveTo={handleMoveTo}
         onSelectBuilding={handleSelectBuilding}
+        onCancelOrbit={handleCancelOrbit}
       />
 
       {!state.chromeHidden ? (
@@ -635,9 +674,12 @@ export default function App() {
             tilesDown={tilesDown}
             satelliteDisabled={satelliteUnavailable}
             isDesktop={isDesktop}
+            orbiting={orbiting}
+            reducedMotion={reducedMotion}
             onTab={handleTabChange}
             onZone={handleZoneChange}
             onBasemap={handleBasemapChange}
+            onToggleOrbit={handleToggleOrbit}
           />
 
           {isDesktop ? (
@@ -786,7 +828,7 @@ export default function App() {
                               +{c.gain}
                             </span>
                             <span>
-                              <span className="font-mono tabular-nums">{Math.round(c.lengthM)}</span>{' '}
+                              <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span>{' '}
                               <span className="text-[11px] text-muted">m</span>
                             </span>
                             {idx === 0 ? (
@@ -795,6 +837,13 @@ export default function App() {
                                   {Math.round(c.cumulativeGainPer100m)}
                                 </span>{' '}
                                 per 100 m
+                              </span>
+                            ) : idx === shownPrimaryCanopies.length - 1 ? (
+                              <span className="text-right text-[11px] text-muted">
+                                <span className="font-mono text-ink tabular-nums">
+                                  {shownPrimaryCanopies.reduce((sum, item) => sum + item.lengthM, 0).toFixed(1)}
+                                </span>{' '}
+                                m total
                               </span>
                             ) : (
                               <span />
@@ -812,7 +861,7 @@ export default function App() {
                             <span key={c.edgeIndex}>
                               <span className="font-mono text-ink/70 tabular-nums">#{idx + 4}</span>{' '}
                               <span className="font-mono text-amber-ink tabular-nums">+{c.gain}</span>{' '}
-                              <span className="font-mono tabular-nums">{Math.round(c.lengthM)}</span> m
+                              <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span> m
                             </span>
                           ))}
                         </span>

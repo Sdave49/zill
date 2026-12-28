@@ -3,10 +3,12 @@ import type { FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import {
   applyBasemapStructure,
   classifyBasemapLayers,
+  ensureWaterRimLayer,
   setBasemapOpaqueFillsVisible,
   type BasemapLayerPlan,
 } from './basemapPaint';
-import { addShadeGapLayers, setShadeGapLayersVisible } from './shadeGapLayers';
+import { ensureFacadeTextures, FACADE_TEXTURE_IDS } from './facadeTextures';
+import { addShadeGapLayers, SG_LAYER_IDS, setShadeGapLayersVisible } from './shadeGapLayers';
 import { SATELLITE_TILE_URL, type BasemapMode } from './style';
 
 export type MapTabMode = 'shadegap' | 'route';
@@ -24,8 +26,13 @@ export const SOURCE_IDS = {
 export const LAYER_IDS = {
   satellite: 'zill-satellite',
   shadows: 'zill-shadows',
-  buildings: 'zill-buildings',
+  buildingsAo: 'zill-buildings-ao',
+  buildingsLow: 'zill-buildings-low',
+  buildingsMid: 'zill-buildings-mid',
   buildingsTall: 'zill-buildings-tall',
+  buildingsRoofLow: 'zill-buildings-roof-low',
+  buildingsRoofMid: 'zill-buildings-roof-mid',
+  buildingsRoofTall: 'zill-buildings-roof-tall',
   gap: 'zill-gap',
   shortest: 'zill-shortest',
   coolCasing: 'zill-cool-casing',
@@ -35,8 +42,13 @@ export const LAYER_IDS = {
 } as const;
 
 const ROUTE_ONLY_LAYER_IDS: readonly string[] = [
-  LAYER_IDS.buildings,
+  LAYER_IDS.buildingsAo,
+  LAYER_IDS.buildingsLow,
+  LAYER_IDS.buildingsMid,
   LAYER_IDS.buildingsTall,
+  LAYER_IDS.buildingsRoofLow,
+  LAYER_IDS.buildingsRoofMid,
+  LAYER_IDS.buildingsRoofTall,
   LAYER_IDS.gap,
   LAYER_IDS.shortest,
   LAYER_IDS.coolCasing,
@@ -48,24 +60,6 @@ const ROUTE_ONLY_LAYER_IDS: readonly string[] = [
 const EMPTY_POLY: FeatureCollection<Polygon> = { type: 'FeatureCollection', features: [] };
 const EMPTY_LINE: FeatureCollection<LineString> = { type: 'FeatureCollection', features: [] };
 const EMPTY_POINT: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
-
-const ROUTE_TOWER_COLORS: maplibregl.ExpressionSpecification = [
-  'interpolate',
-  ['linear'],
-  ['get', 'h'],
-  0,
-  '#E6DAC3',
-  20,
-  '#DFD0B6',
-  60,
-  '#D6CDBB',
-  140,
-  '#C3CBC4',
-  250,
-  '#A9BEC0',
-  450,
-  '#CFC6AC',
-];
 
 function findFirstSymbolLayerId(map: maplibregl.Map): string | undefined {
   const layers = map.getStyle().layers ?? [];
@@ -92,8 +86,8 @@ export interface AddZillLayersOptions {
 }
 
 /**
- * Classifies basemap layers per spec A6, applies visibility/English overrides,
- * and adds both Route and Shade Gap layer stacks with strict bottom-to-top order.
+ * Classifies basemap layers per spec A6, registers procedural architectural facade textures,
+ * adds shoreline water rim, contact AO collars, and Route/Shade Gap layer stacks.
  */
 export function addZillLayers(
   map: maplibregl.Map,
@@ -106,6 +100,8 @@ export function addZillLayers(
 
   const plan = classifyBasemapLayers(map);
   applyBasemapStructure(map, plan, !showSat);
+  ensureWaterRimLayer(map, plan, !showSat);
+  ensureFacadeTextures(map);
 
   ensureSource(map, SOURCE_IDS.shadows, EMPTY_POLY);
   ensureSource(map, SOURCE_IDS.buildings, EMPTY_POLY);
@@ -137,7 +133,7 @@ export function addZillLayers(
           },
           paint: {
             'raster-opacity': 0.96,
-            'raster-fade-duration': 200,
+            'raster-fade-duration': 220,
           },
         },
         beforeSymbol,
@@ -152,8 +148,8 @@ export function addZillLayers(
         type: 'fill',
         source: SOURCE_IDS.shadows,
         paint: {
-          'fill-color': '#2B3A45',
-          'fill-opacity': showSat ? 0.34 : 0.20,
+          'fill-color': '#1E2E3C',
+          'fill-opacity': showSat ? 0.38 : 0.34,
         },
       },
       beforeSymbol,
@@ -162,17 +158,59 @@ export function addZillLayers(
 
   const routeVis = activeTab === 'route' ? 'visible' : 'none';
 
-  // Spec A8: buildings under 150 m opaque, 150 m+ in a second layer at opacity 0.84.
-  if (!map.getLayer(LAYER_IDS.buildings)) {
+  // Soft blurred contact ambient-occlusion collar beneath Route towers.
+  if (!map.getLayer(LAYER_IDS.buildingsAo)) {
     map.addLayer(
       {
-        id: LAYER_IDS.buildings,
+        id: LAYER_IDS.buildingsAo,
+        type: 'line',
+        source: SOURCE_IDS.buildings,
+        layout: {
+          visibility: routeVis,
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': '#1A2B36',
+          'line-width': 9,
+          'line-blur': 5,
+          'line-opacity': showSat ? 0.05 : 0.14,
+        },
+      },
+      beforeSymbol,
+    );
+  }
+
+  // Three textured architectural tower tiers (limestone podium/mid-rise + curtain-wall high-rise).
+  if (!map.getLayer(LAYER_IDS.buildingsLow)) {
+    map.addLayer(
+      {
+        id: LAYER_IDS.buildingsLow,
         type: 'fill-extrusion',
         source: SOURCE_IDS.buildings,
-        filter: ['<', ['get', 'h'], 150],
+        filter: ['<', ['get', 'h'], 60],
         layout: { visibility: routeVis },
         paint: {
-          'fill-extrusion-color': ROUTE_TOWER_COLORS,
+          'fill-extrusion-pattern': FACADE_TEXTURE_IDS.routeLow,
+          'fill-extrusion-height': ['get', 'h'],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-opacity': 1,
+        },
+      },
+      beforeSymbol,
+    );
+  }
+
+  if (!map.getLayer(LAYER_IDS.buildingsMid)) {
+    map.addLayer(
+      {
+        id: LAYER_IDS.buildingsMid,
+        type: 'fill-extrusion',
+        source: SOURCE_IDS.buildings,
+        filter: ['all', ['>=', ['get', 'h'], 60], ['<', ['get', 'h'], 150]],
+        layout: { visibility: routeVis },
+        paint: {
+          'fill-extrusion-pattern': FACADE_TEXTURE_IDS.routeMid,
           'fill-extrusion-height': ['get', 'h'],
           'fill-extrusion-base': 0,
           'fill-extrusion-vertical-gradient': true,
@@ -192,15 +230,53 @@ export function addZillLayers(
         filter: ['>=', ['get', 'h'], 150],
         layout: { visibility: routeVis },
         paint: {
-          'fill-extrusion-color': ROUTE_TOWER_COLORS,
+          'fill-extrusion-pattern': FACADE_TEXTURE_IDS.routeHigh,
           'fill-extrusion-height': ['get', 'h'],
           'fill-extrusion-base': 0,
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': 0.84,
+          'fill-extrusion-opacity': 0.88,
         },
       },
       beforeSymbol,
     );
+  }
+
+  // Thin solid architectural parapet/roof caps eliminate repeating window-grid artifacts on large roofs.
+  const routeRoofs: readonly {
+    readonly id: string;
+    readonly filter: maplibregl.FilterSpecification;
+    readonly color: string;
+    readonly opacity: number;
+  }[] = [
+    { id: LAYER_IDS.buildingsRoofLow, filter: ['<', ['get', 'h'], 60], color: '#E3D5BD', opacity: 1 },
+    {
+      id: LAYER_IDS.buildingsRoofMid,
+      filter: ['all', ['>=', ['get', 'h'], 60], ['<', ['get', 'h'], 150]],
+      color: '#D2CAB9',
+      opacity: 1,
+    },
+    { id: LAYER_IDS.buildingsRoofTall, filter: ['>=', ['get', 'h'], 150], color: '#B3C6C8', opacity: 0.88 },
+  ];
+  for (const roof of routeRoofs) {
+    if (!map.getLayer(roof.id)) {
+      map.addLayer(
+        {
+          id: roof.id,
+          type: 'fill-extrusion',
+          source: SOURCE_IDS.buildings,
+          filter: roof.filter,
+          layout: { visibility: routeVis },
+          paint: {
+            'fill-extrusion-color': roof.color,
+            'fill-extrusion-base': ['get', 'h'],
+            'fill-extrusion-height': ['+', ['get', 'h'], 0.35],
+            'fill-extrusion-vertical-gradient': true,
+            'fill-extrusion-opacity': roof.opacity,
+          },
+        },
+        beforeSymbol,
+      );
+    }
   }
 
   if (!map.getLayer(LAYER_IDS.gap)) {
@@ -296,7 +372,7 @@ export function addZillLayers(
     });
   }
 
-  addShadeGapLayers(map, beforeSymbol, activeTab === 'shadegap');
+  addShadeGapLayers(map, beforeSymbol, activeTab === 'shadegap', showSat);
 
   return plan;
 }
@@ -321,7 +397,11 @@ export function setBasemapVisibility(
   if (map.getLayer(LAYER_IDS.satellite)) {
     map.setLayoutProperty(LAYER_IDS.satellite, 'visibility', showSat ? 'visible' : 'none');
   }
-  if (map.getLayer(LAYER_IDS.shadows)) {
-    map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', showSat ? 0.34 : 0.20);
+  const aoOpacity = showSat ? 0.05 : 0.14;
+  if (map.getLayer(LAYER_IDS.buildingsAo)) {
+    map.setPaintProperty(LAYER_IDS.buildingsAo, 'line-opacity', aoOpacity);
+  }
+  if (map.getLayer(SG_LAYER_IDS.bldgAo)) {
+    map.setPaintProperty(SG_LAYER_IDS.bldgAo, 'line-opacity', aoOpacity);
   }
 }

@@ -11,9 +11,12 @@ export interface TabBarProps {
   readonly tilesDown: boolean;
   readonly satelliteDisabled: boolean;
   readonly isDesktop: boolean;
+  readonly orbiting: boolean;
+  readonly reducedMotion: boolean;
   readonly onTab: (tab: TabId) => void;
   readonly onZone: (zone: ZoneId) => void;
   readonly onBasemap: (basemap: BasemapChoice) => void;
+  readonly onToggleOrbit: () => void;
 }
 
 const TABS: readonly TabId[] = ['shadegap', 'route'];
@@ -27,9 +30,12 @@ export function TabBar({
   tilesDown,
   satelliteDisabled,
   isDesktop,
+  orbiting,
+  reducedMotion,
   onTab,
   onZone,
   onBasemap,
+  onToggleOrbit,
 }: TabBarProps) {
   if (!isDesktop) {
     return (
@@ -160,6 +166,25 @@ export function TabBar({
                 );
               })}
             </div>
+          </>
+        ) : null}
+
+        {!reducedMotion ? (
+          <>
+            <span className="h-4 w-px bg-hairline" aria-hidden="true" />
+            <button
+              type="button"
+              aria-pressed={orbiting}
+              onClick={onToggleOrbit}
+              className={[
+                'inline-flex h-full cursor-pointer items-center border-b-2 px-0.5 text-[13px] leading-5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-jade-ink',
+                orbiting
+                  ? 'border-ink font-medium text-ink'
+                  : 'border-transparent font-normal text-muted hover:text-ink',
+              ].join(' ')}
+            >
+              Orbit
+            </button>
           </>
         ) : null}
       </div>

@@ -224,3 +224,149 @@ export function computeMapTheme(sun: SunState): MapTheme {
     cirrusOpacityCap,
   };
 }
+
+export interface RenderLook {
+  readonly shadowColor: string | null;
+  readonly shadowOpacity: number;
+  readonly lightColor: string;
+  readonly lightIntensity: number;
+  readonly waterDeep: string;
+  readonly waterRim: string;
+  readonly fog: string;
+  readonly fogGroundBlend: number;
+  readonly horizonFogBlend: number;
+  readonly skyHorizonBlend: number;
+  readonly atmosphereBlend: number;
+  readonly vignetteOpacity: number;
+}
+
+interface LookAnchor {
+  readonly shadowColor: string;
+  readonly shadowOpacity: number;
+  readonly lightColor: string;
+  readonly lightIntensity: number;
+  readonly waterDeep: string;
+  readonly waterRim: string;
+  readonly fog: string;
+  readonly fogGroundBlend: number;
+  readonly horizonFogBlend: number;
+  readonly skyHorizonBlend: number;
+  readonly atmosphereBlend: number;
+  readonly vignetteOpacity: number;
+}
+
+const LOOK_DAWN: LookAnchor = {
+  shadowColor: '#2E3B4E',
+  shadowOpacity: 0.36,
+  lightColor: '#FFD3BA',
+  lightIntensity: 0.72,
+  waterDeep: '#44847E',
+  waterRim: '#A5CFC7',
+  fog: '#EFE0D6',
+  fogGroundBlend: 0.62,
+  horizonFogBlend: 0.68,
+  skyHorizonBlend: 0.78,
+  atmosphereBlend: 0.66,
+  vignetteOpacity: 0.16,
+};
+
+const LOOK_MIDDAY: LookAnchor = {
+  shadowColor: '#1E2E3C',
+  shadowOpacity: 0.34,
+  lightColor: '#FFF8EB',
+  lightIntensity: 0.68,
+  waterDeep: '#1E6F6B',
+  waterRim: '#7EC4BA',
+  fog: '#EAE8E0',
+  fogGroundBlend: 0.54,
+  horizonFogBlend: 0.64,
+  skyHorizonBlend: 0.64,
+  atmosphereBlend: 0.56,
+  vignetteOpacity: 0.12,
+};
+
+const LOOK_GOLDEN: LookAnchor = {
+  shadowColor: '#282436',
+  shadowOpacity: 0.42,
+  lightColor: '#FFC478',
+  lightIntensity: 0.85,
+  waterDeep: '#205B56',
+  waterRim: '#7CB0A2',
+  fog: '#EED2A5',
+  fogGroundBlend: 0.64,
+  horizonFogBlend: 0.72,
+  skyHorizonBlend: 0.82,
+  atmosphereBlend: 0.70,
+  vignetteOpacity: 0.20,
+};
+
+const LOOK_TWILIGHT: LookAnchor = {
+  shadowColor: '#1C2F31',
+  shadowOpacity: 0,
+  lightColor: '#86ACB2',
+  lightIntensity: 0.36,
+  waterDeep: '#0B2D33',
+  waterRim: '#2E666B',
+  fog: '#203538',
+  fogGroundBlend: 0.68,
+  horizonFogBlend: 0.68,
+  skyHorizonBlend: 0.60,
+  atmosphereBlend: 0.42,
+  vignetteOpacity: 0.24,
+};
+
+function lerpLook(a: LookAnchor, b: LookAnchor, rawT: number): LookAnchor {
+  const t = clamp(rawT, 0, 1);
+  return {
+    shadowColor: lerpHex(a.shadowColor, b.shadowColor, t),
+    shadowOpacity: lerp(a.shadowOpacity, b.shadowOpacity, t),
+    lightColor: lerpHex(a.lightColor, b.lightColor, t),
+    lightIntensity: lerp(a.lightIntensity, b.lightIntensity, t),
+    waterDeep: lerpHex(a.waterDeep, b.waterDeep, t),
+    waterRim: lerpHex(a.waterRim, b.waterRim, t),
+    fog: lerpHex(a.fog, b.fog, t),
+    fogGroundBlend: lerp(a.fogGroundBlend, b.fogGroundBlend, t),
+    horizonFogBlend: lerp(a.horizonFogBlend, b.horizonFogBlend, t),
+    skyHorizonBlend: lerp(a.skyHorizonBlend, b.skyHorizonBlend, t),
+    atmosphereBlend: lerp(a.atmosphereBlend, b.atmosphereBlend, t),
+    vignetteOpacity: lerp(a.vignetteOpacity, b.vignetteOpacity, t),
+  };
+}
+
+/**
+ * Step 2.5 cinematic warm-key / cool-fill look derived from SunState, layered on top of
+ * computeMapTheme() without altering its Step 2 keyframe contract.
+ */
+export function computeRenderLook(sun: SunState): RenderLook {
+  const alt = sun.altitudeDeg;
+  const isMorning = normalizeAzimuth(sun.azimuthDeg) < 180;
+  const anchor = isMorning ? LOOK_DAWN : LOOK_GOLDEN;
+  const anchorAlt = isMorning ? DAWN_ALT_DEG : GOLDEN_ALT_DEG;
+
+  let look: LookAnchor;
+  if (alt <= TWILIGHT_ALT_DEG) {
+    look = LOOK_TWILIGHT;
+  } else if (alt < anchorAlt) {
+    look = lerpLook(LOOK_TWILIGHT, anchor, (alt - TWILIGHT_ALT_DEG) / (anchorAlt - TWILIGHT_ALT_DEG));
+  } else if (alt < MIDDAY_ALT_DEG) {
+    look = lerpLook(anchor, LOOK_MIDDAY, (alt - anchorAlt) / (MIDDAY_ALT_DEG - anchorAlt));
+  } else {
+    look = LOOK_MIDDAY;
+  }
+
+  const hasShadows = sun.isDay && alt > 0 && look.shadowOpacity > 0.001;
+  return {
+    shadowColor: hasShadows ? look.shadowColor : null,
+    shadowOpacity: hasShadows ? look.shadowOpacity : 0,
+    lightColor: look.lightColor,
+    lightIntensity: look.lightIntensity,
+    waterDeep: look.waterDeep,
+    waterRim: look.waterRim,
+    fog: look.fog,
+    fogGroundBlend: look.fogGroundBlend,
+    horizonFogBlend: look.horizonFogBlend,
+    skyHorizonBlend: look.skyHorizonBlend,
+    atmosphereBlend: look.atmosphereBlend,
+    vignetteOpacity: look.vignetteOpacity,
+  };
+}

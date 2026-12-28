@@ -3,6 +3,7 @@ import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geo
 import { createProjection } from '../engine/projection';
 import type { DestinationCategory } from '../engine/shadeGap/types';
 import type { Building, CoolingHub, LngLat } from '../types/geo';
+import { FACADE_TEXTURE_IDS } from './facadeTextures';
 import type { EmptyProps } from './geojson';
 
 export type ShadeGapBuildingCategory = DestinationCategory | 'neutral';
@@ -14,6 +15,8 @@ export const SG_SOURCE_IDS = {
   stations: 'zill-sg-stations',
   canopyPrimary: 'zill-sg-canopy-primary',
   canopySecondary: 'zill-sg-canopy-secondary',
+  canopyFasciaPrimary: 'zill-sg-canopy-fascia-primary',
+  canopyFasciaSecondary: 'zill-sg-canopy-fascia-secondary',
   canopyLinesPrimary: 'zill-sg-canopy-lines-primary',
   canopyLinesSecondary: 'zill-sg-canopy-lines-secondary',
   canopyPostsPrimary: 'zill-sg-canopy-posts-primary',
@@ -23,12 +26,19 @@ export const SG_SOURCE_IDS = {
 } as const;
 
 export const SG_LAYER_IDS = {
+  bldgAo: 'zill-sg-bldg-ao',
   bldgNeutral: 'zill-sg-bldg-neutral',
   bldgNotCounted: 'zill-sg-bldg-not-counted',
   bldgTooFar: 'zill-sg-bldg-too-far',
   bldgReachable: 'zill-sg-bldg-reachable',
   bldgLost: 'zill-sg-bldg-lost',
   bldgReconnected: 'zill-sg-bldg-reconnected',
+  bldgRoofNeutral: 'zill-sg-bldg-roof-neutral',
+  bldgRoofNotCounted: 'zill-sg-bldg-roof-not-counted',
+  bldgRoofTooFar: 'zill-sg-bldg-roof-too-far',
+  bldgRoofReachable: 'zill-sg-bldg-roof-reachable',
+  bldgRoofLost: 'zill-sg-bldg-roof-lost',
+  bldgRoofReconnected: 'zill-sg-bldg-roof-reconnected',
   selectedOutline: 'zill-sg-selected-outline',
   icons: 'zill-sg-icons',
   stations: 'zill-sg-stations',
@@ -36,6 +46,8 @@ export const SG_LAYER_IDS = {
   canopyLinesPrimary: 'zill-sg-canopy-lines-primary',
   canopyPostsSecondary: 'zill-sg-canopy-posts-secondary',
   canopyPostsPrimary: 'zill-sg-canopy-posts-primary',
+  canopyFasciaSecondary: 'zill-sg-canopy-fascia-secondary',
+  canopyFasciaPrimary: 'zill-sg-canopy-fascia-primary',
   canopySlabSecondary: 'zill-sg-canopy-slab-secondary',
   canopySlabPrimary: 'zill-sg-canopy-slab-primary',
   witnessBefore: 'zill-sg-witness-before',
@@ -60,8 +72,9 @@ export const SG_PALETTE = {
   notCounted: '#EAE5D9',
   neutral: '#DDD6C7',
   canopySlab: '#FFF3D6',
-  canopyLine: '#C99A3E',
-  canopyPost: '#9E7B33',
+  canopyFascia: '#C99A3E',
+  canopyLine: '#B0883C',
+  canopyPost: '#B0883C',
   witnessBefore: '#B8664A',
   witnessAfter: '#2F7563',
   witnessCasing: '#F6F1E6',
@@ -197,12 +210,52 @@ export function sgStationsFC(hubs: readonly CoolingHub[]): FeatureCollection<Poi
   return { type: 'FeatureCollection', features };
 }
 
+function rectFeature(
+  toLngLat: (p: readonly [number, number]) => LngLat,
+  ux: number,
+  uy: number,
+  nx: number,
+  ny: number,
+  s0: number,
+  s1: number,
+  t0: number,
+  t1: number,
+): Feature<Polygon, EmptyProps> {
+  const p0 = toLngLat([ux * s0 + nx * t0, uy * s0 + ny * t0]);
+  const p1 = toLngLat([ux * s0 + nx * t1, uy * s0 + ny * t1]);
+  const p2 = toLngLat([ux * s1 + nx * t1, uy * s1 + ny * t1]);
+  const p3 = toLngLat([ux * s1 + nx * t0, uy * s1 + ny * t0]);
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'Polygon',
+      coordinates: [[
+        [p0[0], p0[1]],
+        [p1[0], p1[1]],
+        [p2[0], p2[1]],
+        [p3[0], p3[1]],
+        [p0[0], p0[1]],
+      ]],
+    },
+  };
+}
+
+/**
+ * Builds sculptural architectural louvered pavilion geometry:
+ * - Paired slim brass-bronze edge fascia beams (`±1.95 m`)
+ * - Stepped warm-cream transverse roof louver ribs every ~1.8 m
+ * - Slim brass-bronze ground guide line (`2 px`)
+ * - Slim paired structural posts (3 per 20 m along the canopy centreline)
+ */
 export function buildCanopyGeoJson(canopies: readonly CanopySegmentInput[]): {
   readonly slabs: FeatureCollection<Polygon, EmptyProps>;
+  readonly fascia: FeatureCollection<Polygon, EmptyProps>;
   readonly lines: FeatureCollection<LineString, EmptyProps>;
   readonly posts: FeatureCollection<Polygon, EmptyProps>;
 } {
   const slabFeatures: Feature<Polygon, EmptyProps>[] = [];
+  const fasciaFeatures: Feature<Polygon, EmptyProps>[] = [];
   const lineFeatures: Feature<LineString, EmptyProps>[] = [];
   const postFeatures: Feature<Polygon, EmptyProps>[] = [];
 
@@ -220,28 +273,24 @@ export function buildCanopyGeoJson(canopies: readonly CanopySegmentInput[]): {
     const nx = -uy;
     const ny = ux;
     const curLen = len * p;
-    const halfWidth = 2.0; // 4 m wide slab per A10
+    const halfWidth = 2.05;
 
-    const p0 = proj.toLngLat([nx * halfWidth, ny * halfWidth]);
-    const p1 = proj.toLngLat([-nx * halfWidth, -ny * halfWidth]);
-    const p2 = proj.toLngLat([ux * curLen - nx * halfWidth, uy * curLen - ny * halfWidth]);
-    const p3 = proj.toLngLat([ux * curLen + nx * halfWidth, uy * curLen + ny * halfWidth]);
+    // Two slim longitudinal brass-bronze fascia edge beams (stepped architectural frame).
+    fasciaFeatures.push(rectFeature(proj.toLngLat, ux, uy, nx, ny, 0, curLen, halfWidth - 0.24, halfWidth));
+    fasciaFeatures.push(rectFeature(proj.toLngLat, ux, uy, nx, ny, 0, curLen, -halfWidth, -halfWidth + 0.24));
 
-    slabFeatures.push({
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'Polygon',
-        coordinates: [[
-          [p0[0], p0[1]],
-          [p1[0], p1[1]],
-          [p2[0], p2[1]],
-          [p3[0], p3[1]],
-          [p0[0], p0[1]],
-        ]],
-      },
-    });
+    // Transverse cream roof louver slats spanning between the two edge beams.
+    const slatPitch = 1.9;
+    const slatDepth = 0.85;
+    for (let s = 0; s < curLen; s += slatPitch) {
+      const sEnd = Math.min(curLen, s + slatDepth);
+      if (sEnd - s < 0.15) continue;
+      slabFeatures.push(
+        rectFeature(proj.toLngLat, ux, uy, nx, ny, s, sEnd, -halfWidth + 0.12, halfWidth - 0.12),
+      );
+    }
 
+    // Crisp brass-bronze ground guide line beneath the pavilion.
     const endPt = proj.toLngLat([ux * curLen, uy * curLen]);
     lineFeatures.push({
       type: 'Feature',
@@ -255,38 +304,33 @@ export function buildCanopyGeoJson(canopies: readonly CanopySegmentInput[]): {
       },
     });
 
-    // Three thin 0.3 m posts per 20 m along the canopy centreline.
+    // Three slim structural posts per 20 m along the edge (alternating sides under beams).
     const postCount = Math.max(2, Math.round((Math.max(c.lengthM, len) / 20) * 3));
-    const postHalf = 0.15;
+    const postHalf = 0.16;
     for (let k = 0; k < postCount; k++) {
       const frac = postCount === 1 ? 0.5 : k / (postCount - 1);
       const dist = frac * len;
       if (dist > curLen) continue;
-      const cx = ux * dist;
-      const cy = uy * dist;
-      const c0 = proj.toLngLat([cx - ux * postHalf - nx * postHalf, cy - uy * postHalf - ny * postHalf]);
-      const c1 = proj.toLngLat([cx + ux * postHalf - nx * postHalf, cy + uy * postHalf - ny * postHalf]);
-      const c2 = proj.toLngLat([cx + ux * postHalf + nx * postHalf, cy + uy * postHalf + ny * postHalf]);
-      const c3 = proj.toLngLat([cx - ux * postHalf + nx * postHalf, cy - uy * postHalf + ny * postHalf]);
-      postFeatures.push({
-        type: 'Feature',
-        properties: {},
-        geometry: {
-          type: 'Polygon',
-          coordinates: [[
-            [c0[0], c0[1]],
-            [c1[0], c1[1]],
-            [c2[0], c2[1]],
-            [c3[0], c3[1]],
-            [c0[0], c0[1]],
-          ]],
-        },
-      });
+      const side = k % 2 === 0 ? halfWidth - 0.22 : -halfWidth + 0.22;
+      postFeatures.push(
+        rectFeature(
+          proj.toLngLat,
+          ux,
+          uy,
+          nx,
+          ny,
+          dist - postHalf,
+          dist + postHalf,
+          side - postHalf,
+          side + postHalf,
+        ),
+      );
     }
   }
 
   return {
     slabs: { type: 'FeatureCollection', features: slabFeatures },
+    fascia: { type: 'FeatureCollection', features: fasciaFeatures },
     lines: { type: 'FeatureCollection', features: lineFeatures },
     posts: { type: 'FeatureCollection', features: postFeatures },
   };
@@ -417,6 +461,7 @@ export function addShadeGapLayers(
   map: maplibregl.Map,
   beforeSymbol: string | undefined,
   visible: boolean,
+  showSat = false,
 ): void {
   ensureShadeGapIcons(map);
 
@@ -426,6 +471,8 @@ export function addShadeGapLayers(
   ensureSource(map, SG_SOURCE_IDS.stations, EMPTY_POINT);
   ensureSource(map, SG_SOURCE_IDS.canopyPrimary, EMPTY_POLY);
   ensureSource(map, SG_SOURCE_IDS.canopySecondary, EMPTY_POLY);
+  ensureSource(map, SG_SOURCE_IDS.canopyFasciaPrimary, EMPTY_POLY);
+  ensureSource(map, SG_SOURCE_IDS.canopyFasciaSecondary, EMPTY_POLY);
   ensureSource(map, SG_SOURCE_IDS.canopyLinesPrimary, EMPTY_LINE);
   ensureSource(map, SG_SOURCE_IDS.canopyLinesSecondary, EMPTY_LINE);
   ensureSource(map, SG_SOURCE_IDS.canopyPostsPrimary, EMPTY_POLY);
@@ -435,18 +482,39 @@ export function addShadeGapLayers(
 
   const vis = visible ? 'visible' : 'none';
 
+  // Soft blurred contact ambient-occlusion collar beneath Shade Gap buildings.
+  if (!map.getLayer(SG_LAYER_IDS.bldgAo)) {
+    map.addLayer(
+      {
+        id: SG_LAYER_IDS.bldgAo,
+        type: 'line',
+        source: SG_SOURCE_IDS.buildings,
+        layout: { visibility: vis, 'line-join': 'round' },
+        paint: {
+          'line-color': '#1A2B36',
+          'line-width': 9,
+          'line-blur': 5,
+          'line-opacity': showSat ? 0.05 : 0.14,
+        },
+      },
+      beforeSymbol,
+    );
+  }
+
   const buildingLayers: readonly {
     readonly id: string;
+    readonly roofId: string;
     readonly cat: ShadeGapBuildingCategory;
-    readonly color: string;
+    readonly pattern: string;
+    readonly roofColor: string;
     readonly opacity: number;
   }[] = [
-    { id: SG_LAYER_IDS.bldgNeutral, cat: 'neutral', color: SG_PALETTE.neutral, opacity: 0.55 },
-    { id: SG_LAYER_IDS.bldgNotCounted, cat: 'notCounted', color: SG_PALETTE.notCounted, opacity: 0.30 },
-    { id: SG_LAYER_IDS.bldgTooFar, cat: 'tooFar', color: SG_PALETTE.tooFar, opacity: 0.60 },
-    { id: SG_LAYER_IDS.bldgReachable, cat: 'reachable', color: SG_PALETTE.reachable, opacity: 0.88 },
-    { id: SG_LAYER_IDS.bldgLost, cat: 'lostToSun', color: SG_PALETTE.lostToSun, opacity: 0.95 },
-    { id: SG_LAYER_IDS.bldgReconnected, cat: 'reconnected', color: SG_PALETTE.reconnected, opacity: 1.0 },
+    { id: SG_LAYER_IDS.bldgNeutral, roofId: SG_LAYER_IDS.bldgRoofNeutral, cat: 'neutral', pattern: FACADE_TEXTURE_IDS.sgNeutral, roofColor: SG_PALETTE.neutral, opacity: 0.58 },
+    { id: SG_LAYER_IDS.bldgNotCounted, roofId: SG_LAYER_IDS.bldgRoofNotCounted, cat: 'notCounted', pattern: FACADE_TEXTURE_IDS.sgNotCounted, roofColor: SG_PALETTE.notCounted, opacity: 0.34 },
+    { id: SG_LAYER_IDS.bldgTooFar, roofId: SG_LAYER_IDS.bldgRoofTooFar, cat: 'tooFar', pattern: FACADE_TEXTURE_IDS.sgTooFar, roofColor: SG_PALETTE.tooFar, opacity: 0.64 },
+    { id: SG_LAYER_IDS.bldgReachable, roofId: SG_LAYER_IDS.bldgRoofReachable, cat: 'reachable', pattern: FACADE_TEXTURE_IDS.sgReachable, roofColor: SG_PALETTE.reachable, opacity: 0.90 },
+    { id: SG_LAYER_IDS.bldgLost, roofId: SG_LAYER_IDS.bldgRoofLost, cat: 'lostToSun', pattern: FACADE_TEXTURE_IDS.sgLost, roofColor: SG_PALETTE.lostToSun, opacity: 0.96 },
+    { id: SG_LAYER_IDS.bldgReconnected, roofId: SG_LAYER_IDS.bldgRoofReconnected, cat: 'reconnected', pattern: FACADE_TEXTURE_IDS.sgReconnected, roofColor: SG_PALETTE.reconnected, opacity: 1.0 },
   ];
 
   for (const spec of buildingLayers) {
@@ -459,9 +527,28 @@ export function addShadeGapLayers(
           filter: ['==', ['get', 'cat'], spec.cat],
           layout: { visibility: vis },
           paint: {
-            'fill-extrusion-color': spec.color,
+            'fill-extrusion-pattern': spec.pattern,
             'fill-extrusion-height': ['get', 'h'],
             'fill-extrusion-base': 0,
+            'fill-extrusion-vertical-gradient': true,
+            'fill-extrusion-opacity': spec.opacity,
+          },
+        },
+        beforeSymbol,
+      );
+    }
+    if (!map.getLayer(spec.roofId)) {
+      map.addLayer(
+        {
+          id: spec.roofId,
+          type: 'fill-extrusion',
+          source: SG_SOURCE_IDS.buildings,
+          filter: ['==', ['get', 'cat'], spec.cat],
+          layout: { visibility: vis },
+          paint: {
+            'fill-extrusion-color': spec.roofColor,
+            'fill-extrusion-base': ['get', 'h'],
+            'fill-extrusion-height': ['+', ['get', 'h'], 0.35],
             'fill-extrusion-vertical-gradient': true,
             'fill-extrusion-opacity': spec.opacity,
           },
@@ -529,6 +616,36 @@ export function addShadeGapLayers(
     });
   }
 
+  if (!map.getLayer(SG_LAYER_IDS.canopyFasciaSecondary)) {
+    map.addLayer({
+      id: SG_LAYER_IDS.canopyFasciaSecondary,
+      type: 'fill-extrusion',
+      source: SG_SOURCE_IDS.canopyFasciaSecondary,
+      layout: { visibility: vis },
+      paint: {
+        'fill-extrusion-color': SG_PALETTE.canopyFascia,
+        'fill-extrusion-base': 4.15,
+        'fill-extrusion-height': 4.72,
+        'fill-extrusion-opacity': 0.45,
+      },
+    });
+  }
+
+  if (!map.getLayer(SG_LAYER_IDS.canopyFasciaPrimary)) {
+    map.addLayer({
+      id: SG_LAYER_IDS.canopyFasciaPrimary,
+      type: 'fill-extrusion',
+      source: SG_SOURCE_IDS.canopyFasciaPrimary,
+      layout: { visibility: vis },
+      paint: {
+        'fill-extrusion-color': SG_PALETTE.canopyFascia,
+        'fill-extrusion-base': 4.15,
+        'fill-extrusion-height': 4.72,
+        'fill-extrusion-opacity': 0.96,
+      },
+    });
+  }
+
   if (!map.getLayer(SG_LAYER_IDS.canopySlabSecondary)) {
     map.addLayer({
       id: SG_LAYER_IDS.canopySlabSecondary,
@@ -537,8 +654,8 @@ export function addShadeGapLayers(
       layout: { visibility: vis },
       paint: {
         'fill-extrusion-color': SG_PALETTE.canopySlab,
-        'fill-extrusion-base': 4.2,
-        'fill-extrusion-height': 4.7,
+        'fill-extrusion-base': 4.35,
+        'fill-extrusion-height': 4.62,
         'fill-extrusion-opacity': 0.45,
       },
     });
@@ -552,8 +669,8 @@ export function addShadeGapLayers(
       layout: { visibility: vis },
       paint: {
         'fill-extrusion-color': SG_PALETTE.canopySlab,
-        'fill-extrusion-base': 4.2,
-        'fill-extrusion-height': 4.7,
+        'fill-extrusion-base': 4.35,
+        'fill-extrusion-height': 4.62,
         'fill-extrusion-opacity': 0.96,
       },
     });

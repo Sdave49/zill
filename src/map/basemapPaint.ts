@@ -1,5 +1,7 @@
 import type maplibregl from 'maplibre-gl';
-import type { MapTheme } from './theme';
+import type { MapTheme, RenderLook } from './theme';
+
+export const WATER_RIM_LAYER_ID = 'zill-water-rim';
 
 export const ENGLISH_LABEL_EXPRESSION: maplibregl.ExpressionSpecification = [
   'coalesce',
@@ -245,25 +247,76 @@ export function setBasemapOpaqueFillsVisible(
   setVisibility(map, plan.backgroundIds, visible);
   setVisibility(map, plan.waterFillIds, visible);
   setVisibility(map, plan.parkFillIds, visible);
+  if (map.getLayer(WATER_RIM_LAYER_ID)) {
+    map.setLayoutProperty(WATER_RIM_LAYER_ID, 'visibility', visible ? 'visible' : 'none');
+  }
 }
 
 /**
- * Updates basemap colours from the computed MapTheme. Safe to call once per animation frame.
+ * Adds a delicate inner shoreline rim line above the basemap water fill so Marina canals
+ * and Burj Khalifa Lake read like architectural glass water.
+ */
+export function ensureWaterRimLayer(
+  map: maplibregl.Map,
+  plan: BasemapLayerPlan,
+  visible: boolean,
+): void {
+  if (map.getLayer(WATER_RIM_LAYER_ID)) return;
+  const firstWaterId = plan.waterFillIds[0];
+  if (!firstWaterId) return;
+  const raw = (map.getStyle().layers ?? []).find((l) => l.id === firstWaterId);
+  if (!raw || raw.type !== 'fill' || !('source' in raw) || typeof raw.source !== 'string') return;
+  const sourceLayer = 'source-layer' in raw ? raw['source-layer'] : undefined;
+  if (typeof sourceLayer !== 'string') return;
+
+  const layers = map.getStyle().layers ?? [];
+  const waterIdx = layers.findIndex((l) => l.id === firstWaterId);
+  const beforeId = waterIdx >= 0 && waterIdx + 1 < layers.length ? layers[waterIdx + 1]!.id : undefined;
+
+  map.addLayer(
+    {
+      id: WATER_RIM_LAYER_ID,
+      type: 'line',
+      source: raw.source,
+      'source-layer': sourceLayer,
+      filter: 'filter' in raw && raw.filter ? (raw.filter as maplibregl.FilterSpecification) : undefined,
+      layout: {
+        visibility: visible ? 'visible' : 'none',
+        'line-join': 'round',
+      },
+      paint: {
+        'line-color': '#7EC4BA',
+        'line-width': 1.4,
+        'line-opacity': 0.55,
+      },
+    },
+    beforeId,
+  );
+}
+
+/**
+ * Updates basemap colours from the computed MapTheme and RenderLook. Safe to call once per frame.
  */
 export function applyBasemapTheme(
   map: maplibregl.Map,
   plan: BasemapLayerPlan,
   theme: MapTheme,
+  look?: RenderLook,
 ): void {
+  const waterColor = look ? look.waterDeep : theme.water;
+  const rimColor = look ? look.waterRim : theme.water;
   for (const id of plan.backgroundIds) {
     setPaintSafe(map, id, 'background-color', theme.ground);
   }
   for (const id of plan.waterFillIds) {
-    setPaintSafe(map, id, 'fill-color', theme.water);
+    setPaintSafe(map, id, 'fill-color', waterColor);
     setPaintSafe(map, id, 'fill-opacity', 1);
   }
+  if (map.getLayer(WATER_RIM_LAYER_ID)) {
+    setPaintSafe(map, WATER_RIM_LAYER_ID, 'line-color', rimColor);
+  }
   for (const id of plan.waterwayLineIds) {
-    setPaintSafe(map, id, 'line-color', theme.water);
+    setPaintSafe(map, id, 'line-color', waterColor);
   }
   for (const id of plan.parkFillIds) {
     setPaintSafe(map, id, 'fill-color', theme.park);

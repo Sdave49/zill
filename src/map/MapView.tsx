@@ -57,7 +57,7 @@ import {
   STYLE_URL,
   type BasemapMode,
 } from './style';
-import { computeMapTheme } from './theme';
+import { computeMapTheme, computeRenderLook } from './theme';
 
 const STYLE_TIMEOUT_MS = 6000;
 const SHADOW_THROTTLE_MS = 33;
@@ -87,6 +87,7 @@ export interface MapViewProps {
   readonly fitKey: string;
   readonly commitSeq: number;
   readonly basemap: BasemapMode;
+  readonly orbiting: boolean;
   readonly sgCategories: Readonly<Record<string, DestinationCategory>> | null;
   readonly sgPrimaryCanopies: readonly AnimatedCanopy[];
   readonly sgFurtherOptions: readonly CanopyChoice[];
@@ -98,6 +99,7 @@ export interface MapViewProps {
   readonly onMoveFrom: (point: LngLat) => void;
   readonly onMoveTo: (point: LngLat) => void;
   readonly onSelectBuilding: (buildingId: string | null) => void;
+  readonly onCancelOrbit: () => void;
 }
 
 function paddedMaxBounds(bbox: BBox): [[number, number], [number, number]] {
@@ -225,10 +227,107 @@ function setGeoJsonSource<G extends Polygon | LineString | Point, P extends GeoJ
 function applySkyAtmosphere(map: maplibregl.Map, sun: SunState): void {
   if (typeof map.setSky !== 'function') return;
   try {
-    map.setSky(computeSkySpec(sun));
+    const theme = computeMapTheme(sun);
+    const look = computeRenderLook(sun);
+    map.setSky(computeSkySpec(sun, theme, look));
   } catch {
     // Minimal/fallback styles may not support sky rendering.
   }
+}
+
+/**
+ * Picks a camera bearing and slightly raised pitch that minimizes taller intervening towers
+ * sitting between the camera and the witness walk's centroid.
+ */
+function chooseWitnessCameraAngle(
+  runtime: ZoneRuntime | null,
+  pathCoords: readonly LngLat[],
+  baseBearing: number,
+  basePitch: number,
+): { readonly bearing: number; readonly pitch: number } {
+  if (!runtime || pathCoords.length < 2) {
+    return { bearing: baseBearing, pitch: basePitch };
+  }
+
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let minLat = Infinity;
+  let maxLat = -Infinity;
+  for (let i = 0; i < pathCoords.length; i++) {
+    const [lng, lat] = pathCoords[i]!;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  }
+  const midLng = (minLng + maxLng) / 2;
+  const midLat = (minLat + maxLat) / 2;
+  const cosLat = Math.cos((midLat * Math.PI) / 180);
+  const toLocal = (pt: LngLat): readonly [number, number] => [
+    (pt[0] - midLng) * 111319.49 * cosLat,
+    (pt[1] - midLat) * 111319.49,
+  ];
+
+  const [sx, sy] = toLocal(pathCoords[0]!);
+  const [ex, ey] = toLocal(pathCoords[pathCoords.length - 1]!);
+  const pathBearing = ((Math.atan2(ex - sx, ey - sy) * 180) / Math.PI + 360) % 360;
+
+  const candidates = [
+    baseBearing,
+    baseBearing - 42,
+    baseBearing + 42,
+    pathBearing + 90,
+    pathBearing - 90,
+    baseBearing + 180,
+  ].map((b) => (((b % 360) + 540) % 360) - 180);
+
+  const tallCentroids: { readonly x: number; readonly y: number; readonly h: number }[] = [];
+  const buildings = runtime.dataset.buildings;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i]!;
+    if (b.heightM < 30 || b.ring.length < 3) continue;
+    let cx = 0;
+    let cy = 0;
+    for (let j = 0; j < b.ring.length; j++) {
+      const [bx, by] = toLocal(b.ring[j]!);
+      cx += bx;
+      cy += by;
+    }
+    cx /= b.ring.length;
+    cy /= b.ring.length;
+    if (Math.hypot(cx, cy) > 420) continue;
+    tallCentroids.push({ x: cx, y: cy, h: b.heightM });
+  }
+
+  let bestBearing = baseBearing;
+  let bestScore = Infinity;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const cand = candidates[i]!;
+    const rad = (cand * Math.PI) / 180;
+    // Camera sits behind the target along (-sin(b), -cos(b)).
+    const backX = -Math.sin(rad);
+    const backY = -Math.cos(rad);
+    const rightX = Math.cos(rad);
+    const rightY = -Math.sin(rad);
+
+    let score = Math.abs((((cand - baseBearing) % 360) + 540) % 360 - 180) * 0.08;
+    for (let k = 0; k < tallCentroids.length; k++) {
+      const t = tallCentroids[k]!;
+      const alongBack = t.x * backX + t.y * backY;
+      const lateral = Math.abs(t.x * rightX + t.y * rightY);
+      if (alongBack > 18 && alongBack < 260 && lateral < 95) {
+        score += t.h * (1 - alongBack / 340);
+      }
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      bestBearing = cand;
+    }
+  }
+
+  const pitch = bestScore > 90 ? Math.max(basePitch, 59) : Math.max(basePitch, 53);
+  return { bearing: bestBearing, pitch };
 }
 
 function routeFitPadding(): { top: number; bottom: number; left: number; right: number } {
@@ -264,6 +363,7 @@ export function MapView({
   fitKey,
   commitSeq,
   basemap,
+  orbiting,
   sgCategories,
   sgPrimaryCanopies,
   sgFurtherOptions,
@@ -275,6 +375,7 @@ export function MapView({
   onMoveFrom,
   onMoveTo,
   onSelectBuilding,
+  onCancelOrbit,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const skyRef = useRef<SkyOverlayHandle | null>(null);
@@ -302,6 +403,7 @@ export function MapView({
   const shadowTimerRef = useRef<number | null>(null);
   const canopyRafRef = useRef<number | null>(null);
   const witnessRafRef = useRef<number | null>(null);
+  const orbitRafRef = useRef<number | null>(null);
   const lastShadowAtRef = useRef<number>(0);
 
   const initialZoneRef = useRef<ZoneId>(zone);
@@ -323,6 +425,8 @@ export function MapView({
   onMoveToRef.current = onMoveTo;
   const onSelectBuildingRef = useRef(onSelectBuilding);
   onSelectBuildingRef.current = onSelectBuilding;
+  const onCancelOrbitRef = useRef(onCancelOrbit);
+  onCancelOrbitRef.current = onCancelOrbit;
 
   const latestRef = useRef({
     activeTab,
@@ -426,6 +530,7 @@ export function MapView({
 
       const primaryGeo = buildCanopyGeoJson(primaryInputs);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopyPrimary, primaryGeo.slabs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyFasciaPrimary, primaryGeo.fascia);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopyLinesPrimary, primaryGeo.lines);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopyPostsPrimary, primaryGeo.posts);
 
@@ -437,6 +542,7 @@ export function MapView({
       }));
       const secondaryGeo = buildCanopyGeoJson(secondaryInputs);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopySecondary, secondaryGeo.slabs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyFasciaSecondary, secondaryGeo.fascia);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopyLinesSecondary, secondaryGeo.lines);
       setGeoJsonSource(map, SG_SOURCE_IDS.canopyPostsSecondary, secondaryGeo.posts);
 
@@ -479,16 +585,18 @@ export function MapView({
         }
       }
       const cfg = ZONES[latestRef.current.zone];
+      const allPathCoords = hasAfter ? afterCoords : beforeCoords;
+      const smart = chooseWitnessCameraAngle(activeRuntime, allPathCoords, cfg.bearing, cfg.pitch);
       const cam = map.cameraForBounds(bounds, {
         padding: witnessFitPadding(),
-        bearing: cfg.bearing,
+        bearing: smart.bearing,
         maxZoom: 17,
       });
       if (cam) {
         map.easeTo({
           ...cam,
-          pitch: cfg.pitch,
-          bearing: cfg.bearing,
+          pitch: smart.pitch,
+          bearing: smart.bearing,
           duration: reduced ? 0 : WITNESS_EASE_MS,
         });
       }
@@ -531,9 +639,12 @@ export function MapView({
     const center = activeRuntime ? activeRuntime.dataset.meta.center : ZONES[activeZone].center;
     const sun = getSunState(activeSeason, activeMinutes, center);
     const theme = computeMapTheme(sun);
+    const look = computeRenderLook(sun);
     lastSunRef.current = sun;
     lastCamBearingRef.current = map.getBearing();
     lastCamPitchRef.current = map.getPitch();
+
+    map.getCanvasContainer().style.backgroundColor = fellBackRef.current ? '#F7F5F0' : theme.ground;
 
     const skyKey = `${sun.isDay}|${theme.phase}|${Math.round(sun.altitudeDeg * 2)}`;
     if (skyKey !== lastSkyKeyRef.current) {
@@ -542,28 +653,28 @@ export function MapView({
     }
 
     if (typeof map.setLight === 'function') {
-      map.setLight(computeLightSpec(sun, theme));
+      map.setLight(computeLightSpec(sun, look));
     }
 
     if (!fellBackRef.current && basemapPlanRef.current) {
-      applyBasemapTheme(map, basemapPlanRef.current, theme);
+      applyBasemapTheme(map, basemapPlanRef.current, theme, look);
     }
 
     if (map.getLayer(LAYER_IDS.shadows)) {
-      if (theme.shadowColor === null || !sun.isDay) {
+      if (look.shadowColor === null || !sun.isDay) {
         map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', 0);
       } else {
-        const satBoost = activeBasemap === 'satellite' && !fellBackRef.current ? 0.10 : 0;
-        map.setPaintProperty(LAYER_IDS.shadows, 'fill-color', theme.shadowColor);
+        const satBoost = activeBasemap === 'satellite' && !fellBackRef.current ? 0.08 : 0;
+        map.setPaintProperty(LAYER_IDS.shadows, 'fill-color', look.shadowColor);
         map.setPaintProperty(
           LAYER_IDS.shadows,
           'fill-opacity',
-          Math.min(0.45, theme.shadowOpacity + satBoost),
+          Math.min(0.48, look.shadowOpacity + satBoost),
         );
       }
     }
 
-    skyRef.current?.update(sun, map.getBearing(), map.getPitch(), theme);
+    skyRef.current?.update(sun, map.getBearing(), map.getPitch(), theme, look);
 
     if (!activeRuntime) {
       setGeoJsonSource(map, SOURCE_IDS.shadows, emptyFC<Polygon>());
@@ -574,7 +685,7 @@ export function MapView({
     let fc = shadowCacheRef.current.get(cacheKey);
     if (!fc) {
       fc =
-        sun.isDay && theme.shadowColor !== null
+        sun.isDay && look.shadowColor !== null
           ? shadowsFC(buildShadowPolygons(activeRuntime, sun))
           : emptyFC<Polygon>();
       if (shadowCacheRef.current.size >= MAX_SHADOW_CACHE_ENTRIES) {
@@ -678,9 +789,11 @@ export function MapView({
       pitch: reduced ? initialConfig.pitch : 30,
       bearing: reduced ? initialConfig.bearing : initialConfig.bearing - 10,
       maxPitch: 72,
+      fadeDuration: 240,
       maxBounds: paddedMaxBounds(initialConfig.bbox),
       attributionControl: false,
     });
+    map.getCanvasContainer().style.backgroundColor = '#F6F1E6';
     mapRef.current = map;
 
     replaceAttribution(
@@ -886,6 +999,10 @@ export function MapView({
       if (witnessRafRef.current !== null) {
         window.cancelAnimationFrame(witnessRafRef.current);
         witnessRafRef.current = null;
+      }
+      if (orbitRafRef.current !== null) {
+        window.cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
       }
       popupRef.current?.remove();
       popupRef.current = null;
@@ -1119,9 +1236,49 @@ export function MapView({
     });
   }, [activeTab, fitKey, outcome, hubTarget, hubRoute, isDay, from, to, zone]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !orbiting || prefersReducedMotion()) {
+      if (orbitRafRef.current !== null) {
+        window.cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
+      }
+      return;
+    }
+
+    const cancelOnInteract = () => onCancelOrbitRef.current();
+    const container = map.getCanvasContainer();
+    container.addEventListener('pointerdown', cancelOnInteract, { passive: true });
+    container.addEventListener('wheel', cancelOnInteract, { passive: true });
+    container.addEventListener('touchstart', cancelOnInteract, { passive: true });
+
+    let lastTs = performance.now();
+    const step = (ts: number) => {
+      const dtSec = Math.min(0.1, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+      map.setBearing(map.getBearing() + dtSec * 2.5);
+      orbitRafRef.current = window.requestAnimationFrame(step);
+    };
+    orbitRafRef.current = window.requestAnimationFrame(step);
+
+    return () => {
+      container.removeEventListener('pointerdown', cancelOnInteract);
+      container.removeEventListener('wheel', cancelOnInteract);
+      container.removeEventListener('touchstart', cancelOnInteract);
+      if (orbitRafRef.current !== null) {
+        window.cancelAnimationFrame(orbitRafRef.current);
+        orbitRafRef.current = null;
+      }
+    };
+  }, [orbiting]);
+
   return (
     <>
-      <div ref={containerRef} className="fixed inset-0 z-0 h-full w-full" />
+      <div
+        ref={containerRef}
+        className="fixed inset-0 z-0 h-full w-full"
+        style={{ backgroundColor: '#F6F1E6' }}
+      />
       <SkyOverlay ref={skyRef} />
     </>
   );

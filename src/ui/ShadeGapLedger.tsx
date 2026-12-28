@@ -218,12 +218,12 @@ export function ShadeGapLedger({
               {primaryCanopies.map((c, idx) => (
                 <li
                   key={c.edgeIndex}
-                  className="grid grid-cols-[14px_38px_46px_1fr] items-baseline gap-1 border-b border-hairline/70 py-[2px] text-[12px] leading-[16px] last:border-b-0"
+                  className="grid grid-cols-[14px_38px_54px_1fr] items-baseline gap-1 border-b border-hairline/70 py-[2px] text-[12px] leading-[16px] last:border-b-0"
                 >
                   <span className="font-mono text-muted tabular-nums">{idx + 1}</span>
                   <span className="font-mono font-medium text-amber-ink tabular-nums">+{c.gain}</span>
-                  <span className="text-ink">
-                    <span className="font-mono tabular-nums">{Math.round(c.lengthM)}</span>{' '}
+                  <span className="whitespace-nowrap text-ink">
+                    <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span>{' '}
                     <span className="text-[11px] text-muted">m</span>
                   </span>
                   {idx === 0 ? (
@@ -232,6 +232,13 @@ export function ShadeGapLedger({
                         {Math.round(c.cumulativeGainPer100m)}
                       </span>{' '}
                       per 100 m
+                    </span>
+                  ) : idx === primaryCanopies.length - 1 ? (
+                    <span className="text-right text-[11px] leading-4 text-muted">
+                      <span className="font-mono text-ink tabular-nums">
+                        {primaryCanopies.reduce((sum, item) => sum + item.lengthM, 0).toFixed(1)}
+                      </span>{' '}
+                      m total
                     </span>
                   ) : (
                     <span />
@@ -253,7 +260,7 @@ export function ShadeGapLedger({
                   <span key={c.edgeIndex} className="whitespace-nowrap">
                     <span className="font-mono text-ink/70 tabular-nums">#{idx + 4}</span>{' '}
                     <span className="font-mono text-amber-ink/85 tabular-nums">+{c.gain}</span>{' '}
-                    <span className="font-mono tabular-nums">{Math.round(c.lengthM)}</span> m
+                    <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span> m
                   </span>
                 ))}
               </span>
