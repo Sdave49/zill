@@ -2,6 +2,39 @@
 
 Phase records, newest first.
 
+## Shade Gap Step 2: UI, map theme and Play Day (2026-12-28)
+- Commit: 05b3b5a "feat(ui): add Shade Gap view, time-of-day theme and Play Day"
+- Branch: feat/shade-gap (not merged or pushed to master)
+- typecheck / guardrails / build: pass / pass / pass (built in 1.53 s)
+- Bundle JS: `index-BBtGIJAd.js` 1,379,694 B + `shadeGap.worker-DPo95D4J.js` 26,234 B = 1,405,928 B (limit 1,600,000 B; 194,072 B remaining)
+- Tests: 78/78 in 15 files (`npm run verify` exit 0; 0 skipped/focused tests)
+- Data: marina 1426731 B, 1051 buildings, 9891 nodes, 10449 edges, default heights 62.23% (unchanged)
+        downtown 1497615 B, 1040 buildings, 9144 nodes, 9798 edges, default heights 53.46% (unchanged)
+        hubs 2713 B, 8/8 verified hubs (unchanged)
+- Engine timing: 6,400-node grid search 70.08 ms in final `npm run verify` (limit 150 ms; transiently 152.53 ms on an earlier concurrent 15-worker run)
+- Definition of Done:
+  - Alabaster tokens, Inter 300 wordmark/captions, JetBrains Mono tabular numbers only, hairlines, max 4 px radius, zero middle dots, strictly <= 3 blurring surfaces (`header left`, `ledger`, `timeline`; 2 on Route and mobile): pass
+  - Shade Gap default tab (Marina, July 15, 13:00, 180 s) + isolated Route tab (Downtown, July 15, 16:00, heat, preset `d2`): pass
+  - Worker protocol additive `evaluate` + 3-canopy `witnessSnapshot` alignment + worker error forwarding + 6 session unit tests: pass
+  - `useShadeGap` immediate cancel, neutral buildings, "Updating" label, 250 ms debounce, in-memory cache (`zone|season|minutes|capSec`), decoupled canopy reveal queue (>= 500 ms gap, +350 ms building flip, instant under reduced motion), worker error + Retry: pass (in-browser Web Worker verified in Chromium)
+  - 5-category Shade Gap extrusions + canvas ground centroid icons (hollow diamond / filled circle) + schematic 4 m canopies (4.2-4.7 m slab, 2 px `#C99A3E` ground line, 3x 0.3 m posts per 20 m, 600 ms ease-out growth; #4/#5 at 45% opacity): pass
+  - Building click witness view replacing ledger content (`before` dashed terracotta, `after` solid jade with alabaster casing, 700 ms sequential draw, 900 ms `easeTo`, Escape closes): pass
+  - Confirmed Positron basemap paint overrides (`basemapPaint.ts`), English-only labels including major roads, Satellite hides/restores opaque `background`/`water`/`park` fills, A7 time-of-day interpolation (`theme.ts` + 5 tests), SkyOverlay caps (`cirrus <= 0.30`, `rays <= 0.18` below 25 deg), A8 Route tower opacity 0.84 for >= 150 m: pass
+  - Play Day (06:30-18:30, 15 min / 700 ms, waits for worker `evaluate` in Shade Gap with first 3 canopies held fixed, pauses cleanly on click/input/tab/hidden, steps on click under reduced motion): pass
+  - MethodSheet disclosures with owner-confirmed `<HEADLINE_GAIN>` (`24 to 59`) and `<SWEEP_NOTE>` plus sensitivity/photo-check sentence: pass
+  - 9 screenshots saved to `docs/screenshots/step2/` and visually inspected (0 console errors, 0 page errors; desktop uncovered 85.41%, ledger 227 px / 260 px max with zero overflow; RouteTable unclipped at 324 px; mobile collapsed 73.93% open canvas): pass
+  - Frozen files (`docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/`, `public/data/`, `src/engine/`, existing `tests/`) untouched; no new dependencies: pass
+- Deviations from SPEC:
+  - Right-side header cluster (`Marina Downtown Map Satellite`) uses solid `bg-alabaster-solid` (no backdrop-filter) so the DOM stays at strictly 3 blurring surfaces on Shade Gap (`header left`, `ledger`, `timeline`).
+  - Route `ComparisonCard` and `Legend` widened to `324px` (with tighter `RouteTable` padding) so `Shortest` / `Zill` columns fit with zero clipping.
+  - Positron's `*_casing`, `*_inner`, and `*_subtle` transportation layers share identical filters, so those suffixes are matched explicitly in `basemapPaint.ts` after printing the live style layer list.
+  - Fixed during QA: LightningCSS stripped unprefixed `backdrop-filter: blur(8px)` when `-webkit-backdrop-filter` followed it (reversed order); `roadMajorLabelIds` read `map.getLayer(id).layout` instead of raw style JSON (fixed to English-only); `usePlayDay` did not clear `playingRef.current` synchronously on pause and `App.tsx` kept Pause disabled during `evaluateFixed` (both fixed).
+  - Visual note: `01-shadegap-baseline.png` captured before `94` flipped (canopy 1 row had just started growing at +0 ms); `03-witness.png` shows the witness outline/path in screen space over intervening towers where applicable; `05-route.png` shows subtle internal overlapping `building:part` faces on Burj Khalifa at `0.84` opacity with zero flicker.
+- Needs the owner:
+  - Physical phone testing was not performed (mobile checked in Chromium 390x844 viewport only).
+  - Interactive manual mouse-drag pin test and keyboard tabbing through every single control were not exhaustively automated (automated: slider cancel/Updating, zone switch cancel, tab isolation, `h` key, `Escape`, reduced motion, MethodSheet, Rider hubs, Satellite toggle, blocked tiles).
+- Next: Review Step 2 screenshots and decide any final polish or PR before submission.
+
 ## Shade Gap Step 1: Engine, diagnostics, and Web Worker (2026-12-28)
 - Commit: c6d8961 "feat(engine): add shade gap reach, canopy optimizer and worker"
 - Branch: feat/shade-gap (branched from caf2b7f; not merged or pushed to master)
