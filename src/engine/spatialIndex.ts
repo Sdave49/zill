@@ -1,5 +1,6 @@
 import RBush from 'rbush';
 import type { LocalPoint, SunPosition } from '../types/geo';
+import { SHADOW_CAP_M } from './constants';
 import { isShadedBy, shadowOffset, type Footprint } from './shadow';
 
 export interface IndexedBuilding {
@@ -21,7 +22,10 @@ export interface BuildingIndex {
  * Builds a static RBush spatial index over projected building footprints.
  * Create once per zone load; never rebuild per time step.
  */
-export function createBuildingIndex(footprints: readonly Footprint[]): BuildingIndex {
+export function createBuildingIndex(
+  footprints: readonly Footprint[],
+  shadowCapM: number = SHADOW_CAP_M,
+): BuildingIndex {
   const tree = new RBush<IndexedBuilding>();
   const items: IndexedBuilding[] = [];
   let maxHeightM = 0;
@@ -45,7 +49,7 @@ export function createBuildingIndex(footprints: readonly Footprint[]): BuildingI
   tree.load(items);
 
   const searchBoxForPoint = (p: LocalPoint, sun: SunPosition) => {
-    const [dx, dy] = shadowOffset(maxHeightM, sun);
+    const [dx, dy] = shadowOffset(maxHeightM, sun, shadowCapM);
     const qx = p[0] - dx;
     const qy = p[1] - dy;
     return {
@@ -67,7 +71,7 @@ export function createBuildingIndex(footprints: readonly Footprint[]): BuildingI
       if (sun.altitudeDeg <= 0 || maxHeightM <= 0) return false;
       const hits = tree.search(searchBoxForPoint(p, sun));
       for (let i = 0; i < hits.length; i++) {
-        if (isShadedBy(p, sun, hits[i]!.footprint)) return true;
+        if (isShadedBy(p, sun, hits[i]!.footprint, shadowCapM)) return true;
       }
       return false;
     },

@@ -9,8 +9,12 @@ export interface Footprint {
 }
 
 /** Ground displacement of a roof point. Points away from the sun. */
-export function shadowOffset(heightM: number, sun: SunPosition): LocalPoint {
-  const length = Math.min(heightM / Math.tan(Math.max(sun.altitudeDeg, MIN_ALTITUDE_DEG) * RAD), SHADOW_CAP_M);
+export function shadowOffset(
+  heightM: number,
+  sun: SunPosition,
+  shadowCapM: number = SHADOW_CAP_M,
+): LocalPoint {
+  const length = Math.min(heightM / Math.tan(Math.max(sun.altitudeDeg, MIN_ALTITUDE_DEG) * RAD), shadowCapM);
   return [-Math.sin(sun.azimuthDeg * RAD) * length, -Math.cos(sun.azimuthDeg * RAD) * length];
 }
 
@@ -34,9 +38,14 @@ function rayCrossesWall(p: LocalPoint, q: LocalPoint, c: LocalPoint, d: LocalPoi
 }
 
 /** Exact for any flat-roofed footprint: walk from p toward the sun and see whether a wall is in the way. */
-export function isShadedBy(p: LocalPoint, sun: SunPosition, b: Footprint): boolean {
+export function isShadedBy(
+  p: LocalPoint,
+  sun: SunPosition,
+  b: Footprint,
+  shadowCapM: number = SHADOW_CAP_M,
+): boolean {
   if (pointInRing(p, b.ring)) return true;
-  const [dx, dy] = shadowOffset(b.heightM, sun);
+  const [dx, dy] = shadowOffset(b.heightM, sun, shadowCapM);
   const q: LocalPoint = [p[0] - dx, p[1] - dy];
   return b.ring.some((c, i) => rayCrossesWall(p, q, c, b.ring[(i + 1) % b.ring.length]!));
 }

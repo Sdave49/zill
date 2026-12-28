@@ -13,6 +13,7 @@
     "data": "node scripts/extract-osm.mjs",
     "audit": "vitest run tests/presetAudit.test.ts --disableConsoleIntercept",
     "fieldcheck": "vitest run tests/fieldCheck.test.ts --disableConsoleIntercept",
+    "shadegap": "vitest run --config vitest.shadegap.config.ts --disableConsoleIntercept",
     "verify": "npm run typecheck && npm run guardrails && npm test && npm run build"
   },
   "dependencies": {
