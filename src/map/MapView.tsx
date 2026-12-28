@@ -4,9 +4,11 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { FeatureCollection, GeoJsonProperties, LineString, Point, Polygon } from 'geojson';
 import { ZONES } from '../data/zones';
 import type { ZoneRuntime } from '../engine/runtime';
+import type { CanopyChoice, DestinationCategory } from '../engine/shadeGap/types';
 import { buildShadowPolygons } from '../engine/shadowLayer';
 import { getSunState } from '../engine/solar';
 import type { SnapGaps } from '../hooks/useRouting';
+import type { AnimatedCanopy, ShadeGapWitnessState } from '../hooks/useShadeGap';
 import type {
   BBox,
   ComparisonOutcome,
@@ -19,6 +21,7 @@ import type {
 } from '../types/geo';
 import { COPY } from '../ui/copy';
 import { computeLightSpec, computeSkySpec } from './atmosphere';
+import { applyBasemapTheme, type BasemapLayerPlan } from './basemapPaint';
 import {
   buildingsFC,
   emptyFC,
@@ -29,7 +32,24 @@ import {
   shortestFC,
   type EmptyProps,
 } from './geojson';
-import { addZillLayers, LAYER_IDS, setBasemapVisibility, SOURCE_IDS } from './layers';
+import {
+  addZillLayers,
+  LAYER_IDS,
+  setActiveTabLayers,
+  setBasemapVisibility,
+  SOURCE_IDS,
+  type MapTabMode,
+} from './layers';
+import {
+  buildCanopyGeoJson,
+  SG_CLICKABLE_BUILDING_LAYERS,
+  SG_SOURCE_IDS,
+  sgBuildingsFC,
+  sgIconsFC,
+  sgSelectedBuildingFC,
+  sgStationsFC,
+  slicePolyline,
+} from './shadeGapLayers';
 import { SkyOverlay, type SkyOverlayHandle } from './SkyOverlay';
 import {
   FALLBACK_STYLE,
@@ -37,15 +57,21 @@ import {
   STYLE_URL,
   type BasemapMode,
 } from './style';
+import { computeMapTheme } from './theme';
 
 const STYLE_TIMEOUT_MS = 6000;
 const SHADOW_THROTTLE_MS = 33;
 const MAX_SHADOW_CACHE_ENTRIES = 320;
 const BOUNDS_PAD_DEG = 0.01;
+const CANOPY_GROW_MS = 600;
+const WITNESS_SEG_MS = 700;
+const LANDING_EASE_MS = 1800;
+const WITNESS_EASE_MS = 900;
 const FALLBACK_ATTRIBUTION =
   '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>, <a href="https://openmaptiles.org" target="_blank" rel="noreferrer">OpenMapTiles</a>, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>';
 
 export interface MapViewProps {
+  readonly activeTab: MapTabMode;
   readonly zone: ZoneId;
   readonly runtime: ZoneRuntime | null;
   readonly season: SeasonId;
@@ -61,11 +87,17 @@ export interface MapViewProps {
   readonly fitKey: string;
   readonly commitSeq: number;
   readonly basemap: BasemapMode;
+  readonly sgCategories: Readonly<Record<string, DestinationCategory>> | null;
+  readonly sgPrimaryCanopies: readonly AnimatedCanopy[];
+  readonly sgFurtherOptions: readonly CanopyChoice[];
+  readonly sgSelectedBuildingId: string | null;
+  readonly sgWitness: ShadeGapWitnessState | null;
   readonly onTilesDown: () => void;
   readonly onSatelliteError?: () => void;
   readonly onMapClick: (point: LngLat) => void;
   readonly onMoveFrom: (point: LngLat) => void;
   readonly onMoveTo: (point: LngLat) => void;
+  readonly onSelectBuilding: (buildingId: string | null) => void;
 }
 
 function paddedMaxBounds(bbox: BBox): [[number, number], [number, number]] {
@@ -79,6 +111,11 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function easeOutCubic(t: number): number {
+  const inv = 1 - Math.min(1, Math.max(0, t));
+  return 1 - inv * inv * inv;
+}
+
 function createPinElement(label: string, fillHex: string, ariaLabel: string): HTMLDivElement {
   const el = document.createElement('div');
   el.textContent = label;
@@ -87,8 +124,8 @@ function createPinElement(label: string, fillHex: string, ariaLabel: string): HT
   el.style.height = '28px';
   el.style.borderRadius = '9999px';
   el.style.backgroundColor = fillHex;
-  el.style.color = '#FFFDF9';
-  el.style.border = '2px solid #FFFDF9';
+  el.style.color = '#F6F1E6';
+  el.style.border = '2px solid #F6F1E6';
   el.style.display = 'flex';
   el.style.alignItems = 'center';
   el.style.justifyContent = 'center';
@@ -96,7 +133,6 @@ function createPinElement(label: string, fillHex: string, ariaLabel: string): HT
   el.style.fontSize = '12px';
   el.style.fontWeight = '600';
   el.style.lineHeight = '1';
-  el.style.boxShadow = '0 1px 3px rgb(28 36 48 / 0.28)';
   el.style.userSelect = 'none';
   el.style.cursor = 'grab';
   return el;
@@ -109,7 +145,7 @@ function createHubPopupElement(hubs: readonly CoolingHub[]): HTMLDivElement {
   hubs.forEach((hub, idx) => {
     const section = document.createElement('div');
     if (idx > 0) {
-      section.style.borderTop = '1px solid var(--color-line)';
+      section.style.borderTop = '1px solid var(--color-hairline)';
       section.style.marginTop = '8px';
       section.style.paddingTop = '8px';
     }
@@ -164,7 +200,7 @@ function createHubPopupElement(hubs: readonly CoolingHub[]): HTMLDivElement {
       link.style.fontSize = '12px';
       link.style.lineHeight = '16px';
       link.style.fontWeight = '500';
-      link.style.color = 'var(--color-oasis-ink)';
+      link.style.color = 'var(--color-jade-ink)';
       link.style.textDecoration = 'underline';
       section.appendChild(link);
     }
@@ -195,16 +231,24 @@ function applySkyAtmosphere(map: maplibregl.Map, sun: SunState): void {
   }
 }
 
-function fitPadding(): { top: number; bottom: number; left: number; right: number } {
+function routeFitPadding(): { top: number; bottom: number; left: number; right: number } {
   const width = window.innerWidth;
   if (width < 900) {
-    return { top: 88, bottom: 290, left: 40, right: 40 };
+    return { top: 76, bottom: 196, left: 32, right: 32 };
   }
-  const side = width >= 1100 ? 380 : 340;
-  return { top: 96, bottom: 148, left: side, right: side };
+  return { top: 76, bottom: 120, left: 320, right: 320 };
+}
+
+function witnessFitPadding(): { top: number; bottom: number; left: number; right: number } {
+  const width = window.innerWidth;
+  if (width < 900) {
+    return { top: 76, bottom: 196, left: 36, right: 36 };
+  }
+  return { top: 80, bottom: 112, left: 320, right: 64 };
 }
 
 export function MapView({
+  activeTab,
   zone,
   runtime,
   season,
@@ -220,40 +264,50 @@ export function MapView({
   fitKey,
   commitSeq,
   basemap,
+  sgCategories,
+  sgPrimaryCanopies,
+  sgFurtherOptions,
+  sgSelectedBuildingId,
+  sgWitness,
   onTilesDown,
   onSatelliteError,
   onMapClick,
   onMoveFrom,
   onMoveTo,
+  onSelectBuilding,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const skyRef = useRef<SkyOverlayHandle | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const basemapPlanRef = useRef<BasemapLayerPlan | null>(null);
   const attribControlRef = useRef<maplibregl.AttributionControl | null>(null);
   const layersReadyRef = useRef(false);
   const styleLoadedRef = useRef(false);
   const anyTileLoadedRef = useRef(false);
   const anySatelliteTileLoadedRef = useRef(false);
   const fellBackRef = useRef(false);
+  const landingDoneRef = useRef(false);
   const startMarkerRef = useRef<maplibregl.Marker | null>(null);
   const endMarkerRef = useRef<maplibregl.Marker | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const draggingPinRef = useRef(false);
   const lastDragEndAtRef = useRef(0);
   const lastSunRef = useRef<SunState | null>(null);
-  const lastSkyAltRef = useRef<number>(Number.NaN);
-  const lastSkyDayRef = useRef<boolean | null>(null);
+  const lastSkyKeyRef = useRef<string>('');
   const lastCamBearingRef = useRef<number>(Number.NaN);
   const lastCamPitchRef = useRef<number>(Number.NaN);
 
   const shadowCacheRef = useRef<Map<string, FeatureCollection<Polygon, EmptyProps>>>(new Map());
   const shadowRafRef = useRef<number | null>(null);
   const shadowTimerRef = useRef<number | null>(null);
+  const canopyRafRef = useRef<number | null>(null);
+  const witnessRafRef = useRef<number | null>(null);
   const lastShadowAtRef = useRef<number>(0);
 
   const initialZoneRef = useRef<ZoneId>(zone);
   const lastZoneRef = useRef<ZoneId>(zone);
   const lastFittedKeyRef = useRef<string | null>(null);
+  const lastWitnessFittedRef = useRef<number>(0);
   const prevCommitSeqRef = useRef<number>(commitSeq);
   const prevRuntimeRef = useRef<ZoneRuntime | null>(runtime);
 
@@ -267,8 +321,11 @@ export function MapView({
   onMoveFromRef.current = onMoveFrom;
   const onMoveToRef = useRef(onMoveTo);
   onMoveToRef.current = onMoveTo;
+  const onSelectBuildingRef = useRef(onSelectBuilding);
+  onSelectBuildingRef.current = onSelectBuilding;
 
   const latestRef = useRef({
+    activeTab,
     zone,
     runtime,
     season,
@@ -280,8 +337,14 @@ export function MapView({
     eligibleHubs,
     gaps,
     basemap,
+    sgCategories,
+    sgPrimaryCanopies,
+    sgFurtherOptions,
+    sgSelectedBuildingId,
+    sgWitness,
   });
   latestRef.current = {
+    activeTab,
     zone,
     runtime,
     season,
@@ -293,6 +356,11 @@ export function MapView({
     eligibleHubs,
     gaps,
     basemap,
+    sgCategories,
+    sgPrimaryCanopies,
+    sgFurtherOptions,
+    sgSelectedBuildingId,
+    sgWitness,
   };
 
   const replaceAttribution = (map: maplibregl.Map, customAttribution?: string) => {
@@ -310,36 +378,192 @@ export function MapView({
     const activeRuntime = latestRef.current.runtime;
     if (!activeRuntime) {
       setGeoJsonSource(map, SOURCE_IDS.buildings, emptyFC<Polygon>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.stations, emptyFC<Point>());
       return;
     }
     setGeoJsonSource(map, SOURCE_IDS.buildings, buildingsFC(activeRuntime.dataset.buildings));
+    setGeoJsonSource(map, SG_SOURCE_IDS.stations, sgStationsFC(activeRuntime.hubs));
   };
 
-  const syncShadowsNow = (map: maplibregl.Map) => {
+  const syncShadeGapBuildings = (map: maplibregl.Map) => {
+    const { runtime: activeRuntime, sgCategories: cats, sgSelectedBuildingId: selId } =
+      latestRef.current;
+    if (!activeRuntime) {
+      setGeoJsonSource(map, SG_SOURCE_IDS.buildings, emptyFC<Polygon>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.icons, emptyFC<Point>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.selected, emptyFC<LineString>());
+      return;
+    }
+    setGeoJsonSource(map, SG_SOURCE_IDS.buildings, sgBuildingsFC(activeRuntime.dataset.buildings, cats));
+    setGeoJsonSource(map, SG_SOURCE_IDS.icons, sgIconsFC(activeRuntime.dataset.buildings, cats));
+    setGeoJsonSource(map, SG_SOURCE_IDS.selected, sgSelectedBuildingFC(activeRuntime.dataset.buildings, selId));
+  };
+
+  const syncCanopiesFrame = (map: maplibregl.Map) => {
+    if (canopyRafRef.current !== null) {
+      window.cancelAnimationFrame(canopyRafRef.current);
+      canopyRafRef.current = null;
+    }
+    const render = () => {
+      const { sgPrimaryCanopies: primary, sgFurtherOptions: further } = latestRef.current;
+      const now = performance.now();
+      const reduced = prefersReducedMotion();
+      let anyAnimating = false;
+
+      const primaryInputs = primary.map((c) => {
+        if (c.instant || reduced) {
+          return { edgeIndex: c.edgeIndex, coordinates: c.coordinates, lengthM: c.lengthM, progress: 1 };
+        }
+        const rawT = (now - c.revealStartedAt) / CANOPY_GROW_MS;
+        if (rawT < 1) anyAnimating = true;
+        return {
+          edgeIndex: c.edgeIndex,
+          coordinates: c.coordinates,
+          lengthM: c.lengthM,
+          progress: easeOutCubic(rawT),
+        };
+      });
+
+      const primaryGeo = buildCanopyGeoJson(primaryInputs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyPrimary, primaryGeo.slabs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyLinesPrimary, primaryGeo.lines);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyPostsPrimary, primaryGeo.posts);
+
+      const secondaryInputs = further.map((c) => ({
+        edgeIndex: c.edgeIndex,
+        coordinates: c.coordinates,
+        lengthM: c.lengthM,
+        progress: 1,
+      }));
+      const secondaryGeo = buildCanopyGeoJson(secondaryInputs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopySecondary, secondaryGeo.slabs);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyLinesSecondary, secondaryGeo.lines);
+      setGeoJsonSource(map, SG_SOURCE_IDS.canopyPostsSecondary, secondaryGeo.posts);
+
+      if (anyAnimating) {
+        canopyRafRef.current = window.requestAnimationFrame(render);
+      } else {
+        canopyRafRef.current = null;
+      }
+    };
+    render();
+  };
+
+  const syncWitnessFrame = (map: maplibregl.Map) => {
+    if (witnessRafRef.current !== null) {
+      window.cancelAnimationFrame(witnessRafRef.current);
+      witnessRafRef.current = null;
+    }
+    const { sgWitness: wit, runtime: activeRuntime } = latestRef.current;
+    if (!wit || wit.loading || (!wit.before && !wit.after)) {
+      setGeoJsonSource(map, SG_SOURCE_IDS.witnessBefore, emptyFC<LineString>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.witnessAfter, emptyFC<LineString>());
+      return;
+    }
+
+    const beforeCoords = wit.before?.coords ?? [];
+    const afterCoords = wit.category === 'lostToSun' ? [] : (wit.after?.coords ?? []);
+    const hasBefore = beforeCoords.length >= 2;
+    const hasAfter = afterCoords.length >= 2;
+    const reduced = prefersReducedMotion();
+
+    if (lastWitnessFittedRef.current !== wit.receivedAt && (hasBefore || hasAfter)) {
+      lastWitnessFittedRef.current = wit.receivedAt;
+      const bounds = new maplibregl.LngLatBounds();
+      for (const pt of beforeCoords) bounds.extend([pt[0], pt[1]]);
+      for (const pt of afterCoords) bounds.extend([pt[0], pt[1]]);
+      if (activeRuntime) {
+        const bldg = activeRuntime.dataset.buildings.find((b) => b.id === wit.buildingId);
+        if (bldg) {
+          for (const pt of bldg.ring) bounds.extend([pt[0], pt[1]]);
+        }
+      }
+      const cfg = ZONES[latestRef.current.zone];
+      const cam = map.cameraForBounds(bounds, {
+        padding: witnessFitPadding(),
+        bearing: cfg.bearing,
+        maxZoom: 17,
+      });
+      if (cam) {
+        map.easeTo({
+          ...cam,
+          pitch: cfg.pitch,
+          bearing: cfg.bearing,
+          duration: reduced ? 0 : WITNESS_EASE_MS,
+        });
+      }
+    }
+
+    const startAt = wit.receivedAt;
+    const draw = () => {
+      const elapsed = performance.now() - startAt;
+      if (reduced) {
+        setGeoJsonSource(map, SG_SOURCE_IDS.witnessBefore, slicePolyline(beforeCoords, hasBefore ? 1 : 0));
+        setGeoJsonSource(map, SG_SOURCE_IDS.witnessAfter, slicePolyline(afterCoords, hasAfter ? 1 : 0));
+        witnessRafRef.current = null;
+        return;
+      }
+
+      const beforeP = hasBefore ? Math.min(1, elapsed / WITNESS_SEG_MS) : 1;
+      const afterStart = hasBefore ? WITNESS_SEG_MS : 0;
+      const afterP = hasAfter ? Math.min(1, Math.max(0, (elapsed - afterStart) / WITNESS_SEG_MS)) : 1;
+
+      setGeoJsonSource(map, SG_SOURCE_IDS.witnessBefore, slicePolyline(beforeCoords, beforeP));
+      setGeoJsonSource(map, SG_SOURCE_IDS.witnessAfter, slicePolyline(afterCoords, afterP));
+
+      if (beforeP < 1 || afterP < 1) {
+        witnessRafRef.current = window.requestAnimationFrame(draw);
+      } else {
+        witnessRafRef.current = null;
+      }
+    };
+    draw();
+  };
+
+  const syncShadowsAndThemeNow = (map: maplibregl.Map) => {
     const {
       zone: activeZone,
       runtime: activeRuntime,
       season: activeSeason,
       minutes: activeMinutes,
+      basemap: activeBasemap,
     } = latestRef.current;
     const center = activeRuntime ? activeRuntime.dataset.meta.center : ZONES[activeZone].center;
     const sun = getSunState(activeSeason, activeMinutes, center);
+    const theme = computeMapTheme(sun);
     lastSunRef.current = sun;
     lastCamBearingRef.current = map.getBearing();
     lastCamPitchRef.current = map.getPitch();
-    if (
-      !Number.isFinite(lastSkyAltRef.current) ||
-      Math.abs(sun.altitudeDeg - lastSkyAltRef.current) >= 0.25 ||
-      lastSkyDayRef.current !== sun.isDay
-    ) {
-      lastSkyAltRef.current = sun.altitudeDeg;
-      lastSkyDayRef.current = sun.isDay;
+
+    const skyKey = `${sun.isDay}|${theme.phase}|${Math.round(sun.altitudeDeg * 2)}`;
+    if (skyKey !== lastSkyKeyRef.current) {
+      lastSkyKeyRef.current = skyKey;
       applySkyAtmosphere(map, sun);
     }
+
     if (typeof map.setLight === 'function') {
-      map.setLight(computeLightSpec(sun));
+      map.setLight(computeLightSpec(sun, theme));
     }
-    skyRef.current?.update(sun, map.getBearing(), map.getPitch());
+
+    if (!fellBackRef.current && basemapPlanRef.current) {
+      applyBasemapTheme(map, basemapPlanRef.current, theme);
+    }
+
+    if (map.getLayer(LAYER_IDS.shadows)) {
+      if (theme.shadowColor === null || !sun.isDay) {
+        map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', 0);
+      } else {
+        const satBoost = activeBasemap === 'satellite' && !fellBackRef.current ? 0.10 : 0;
+        map.setPaintProperty(LAYER_IDS.shadows, 'fill-color', theme.shadowColor);
+        map.setPaintProperty(
+          LAYER_IDS.shadows,
+          'fill-opacity',
+          Math.min(0.45, theme.shadowOpacity + satBoost),
+        );
+      }
+    }
+
+    skyRef.current?.update(sun, map.getBearing(), map.getPitch(), theme);
 
     if (!activeRuntime) {
       setGeoJsonSource(map, SOURCE_IDS.shadows, emptyFC<Polygon>());
@@ -349,7 +573,10 @@ export function MapView({
     const cacheKey = `${activeZone}|${activeSeason}|${activeMinutes}`;
     let fc = shadowCacheRef.current.get(cacheKey);
     if (!fc) {
-      fc = sun.isDay ? shadowsFC(buildShadowPolygons(activeRuntime, sun)) : emptyFC<Polygon>();
+      fc =
+        sun.isDay && theme.shadowColor !== null
+          ? shadowsFC(buildShadowPolygons(activeRuntime, sun))
+          : emptyFC<Polygon>();
       if (shadowCacheRef.current.size >= MAX_SHADOW_CACHE_ENTRIES) {
         const oldestKey = shadowCacheRef.current.keys().next().value;
         if (oldestKey !== undefined) {
@@ -379,12 +606,8 @@ export function MapView({
         return;
       }
       const segments: [LngLat, LngLat][] = [];
-      if (activeGaps.startGap) {
-        segments.push([activeGaps.startGap[0], activeGaps.startGap[1]]);
-      }
-      if (activeGaps.endGap) {
-        segments.push([activeGaps.endGap[0], activeGaps.endGap[1]]);
-      }
+      if (activeGaps.startGap) segments.push([activeGaps.startGap[0], activeGaps.startGap[1]]);
+      if (activeGaps.endGap) segments.push([activeGaps.endGap[0], activeGaps.endGap[1]]);
       setGeoJsonSource(map, SOURCE_IDS.gap, gapFC(segments));
       setGeoJsonSource(map, SOURCE_IDS.cool, routeFC(activeHubRoute.route.runs));
       return;
@@ -398,12 +621,8 @@ export function MapView({
     }
 
     const segments: [LngLat, LngLat][] = [];
-    if (activeGaps.startGap) {
-      segments.push([activeGaps.startGap[0], activeGaps.startGap[1]]);
-    }
-    if (activeGaps.endGap) {
-      segments.push([activeGaps.endGap[0], activeGaps.endGap[1]]);
-    }
+    if (activeGaps.startGap) segments.push([activeGaps.startGap[0], activeGaps.startGap[1]]);
+    if (activeGaps.endGap) segments.push([activeGaps.endGap[0], activeGaps.endGap[1]]);
     setGeoJsonSource(map, SOURCE_IDS.gap, gapFC(segments));
 
     if (!activeIsDay) {
@@ -442,20 +661,22 @@ export function MapView({
     if (!container) return;
 
     const initialConfig = ZONES[initialZoneRef.current];
+    const reduced = prefersReducedMotion();
     layersReadyRef.current = false;
     styleLoadedRef.current = false;
     anyTileLoadedRef.current = false;
     anySatelliteTileLoadedRef.current = false;
     fellBackRef.current = false;
+    landingDoneRef.current = false;
     let disposed = false;
 
     const map = new maplibregl.Map({
       container,
       style: STYLE_URL,
       center: [initialConfig.center[0], initialConfig.center[1]],
-      zoom: initialConfig.zoom,
-      pitch: initialConfig.pitch,
-      bearing: initialConfig.bearing,
+      zoom: reduced ? initialConfig.zoom : initialConfig.zoom - 0.55,
+      pitch: reduced ? initialConfig.pitch : 30,
+      bearing: reduced ? initialConfig.bearing : initialConfig.bearing - 10,
       maxPitch: 72,
       maxBounds: paddedMaxBounds(initialConfig.bbox),
       attributionControl: false,
@@ -485,22 +706,39 @@ export function MapView({
 
     map.on('style.load', () => {
       if (disposed) return;
-      lastSkyAltRef.current = Number.NaN;
-      lastSkyDayRef.current = null;
+      lastSkyKeyRef.current = '';
       const allowSatellite = !fellBackRef.current;
       if (allowSatellite) {
         styleLoadedRef.current = true;
         window.clearTimeout(styleTimerId);
       }
-      addZillLayers(map, {
+      const plan = addZillLayers(map, {
         basemap: allowSatellite ? latestRef.current.basemap : 'map',
         allowSatellite,
+        activeTab: latestRef.current.activeTab,
       });
+      basemapPlanRef.current = plan;
       layersReadyRef.current = true;
       syncBuildings(map);
-      syncShadowsNow(map);
+      syncShadowsAndThemeNow(map);
       syncRoutes(map);
       syncHubs(map);
+      syncShadeGapBuildings(map);
+      syncCanopiesFrame(map);
+      syncWitnessFrame(map);
+
+      if (!landingDoneRef.current) {
+        landingDoneRef.current = true;
+        if (!reduced) {
+          map.easeTo({
+            center: [initialConfig.center[0], initialConfig.center[1]],
+            zoom: initialConfig.zoom,
+            pitch: initialConfig.pitch,
+            bearing: initialConfig.bearing,
+            duration: LANDING_EASE_MS,
+          });
+        }
+      }
     });
 
     map.on('move', () => {
@@ -523,6 +761,18 @@ export function MapView({
     map.on('click', (event) => {
       if (disposed || !layersReadyRef.current) return;
       if (draggingPinRef.current || performance.now() - lastDragEndAtRef.current < 250) return;
+
+      if (latestRef.current.activeTab === 'shadegap') {
+        const layersPresent = SG_CLICKABLE_BUILDING_LAYERS.filter((id) => map.getLayer(id));
+        const features =
+          layersPresent.length > 0
+            ? map.queryRenderedFeatures(event.point, { layers: layersPresent })
+            : [];
+        const id = features[0]?.properties?.id;
+        onSelectBuildingRef.current(typeof id === 'string' ? id : null);
+        return;
+      }
+
       const hubFeatures = map.queryRenderedFeatures(event.point, {
         layers: [LAYER_IDS.hubs],
       });
@@ -557,12 +807,28 @@ export function MapView({
     });
 
     map.on('mouseenter', LAYER_IDS.hubs, () => {
-      map.getCanvas().style.cursor = 'pointer';
+      if (latestRef.current.activeTab === 'route') {
+        map.getCanvas().style.cursor = 'pointer';
+      }
+    });
+    map.on('mouseleave', LAYER_IDS.hubs, () => {
+      if (latestRef.current.activeTab === 'route') {
+        map.getCanvas().style.cursor = '';
+      }
     });
 
-    map.on('mouseleave', LAYER_IDS.hubs, () => {
-      map.getCanvas().style.cursor = '';
-    });
+    for (const sgLayerId of SG_CLICKABLE_BUILDING_LAYERS) {
+      map.on('mouseenter', sgLayerId, () => {
+        if (latestRef.current.activeTab === 'shadegap') {
+          map.getCanvas().style.cursor = 'pointer';
+        }
+      });
+      map.on('mouseleave', sgLayerId, () => {
+        if (latestRef.current.activeTab === 'shadegap') {
+          map.getCanvas().style.cursor = '';
+        }
+      });
+    }
 
     map.on('sourcedata', (event) => {
       if (disposed || fellBackRef.current) return;
@@ -613,6 +879,14 @@ export function MapView({
         window.clearTimeout(shadowTimerRef.current);
         shadowTimerRef.current = null;
       }
+      if (canopyRafRef.current !== null) {
+        window.cancelAnimationFrame(canopyRafRef.current);
+        canopyRafRef.current = null;
+      }
+      if (witnessRafRef.current !== null) {
+        window.cancelAnimationFrame(witnessRafRef.current);
+        witnessRafRef.current = null;
+      }
       popupRef.current?.remove();
       popupRef.current = null;
       startMarkerRef.current?.remove();
@@ -620,6 +894,7 @@ export function MapView({
       endMarkerRef.current?.remove();
       endMarkerRef.current = null;
       layersReadyRef.current = false;
+      basemapPlanRef.current = null;
       attribControlRef.current = null;
       map.remove();
       mapRef.current = null;
@@ -628,9 +903,21 @@ export function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || fellBackRef.current || !layersReadyRef.current) return;
-    setBasemapVisibility(map, basemap);
+    if (!map || !layersReadyRef.current) return;
+    setActiveTabLayers(map, activeTab);
+    if (activeTab === 'shadegap') {
+      popupRef.current?.remove();
+      popupRef.current = null;
+    }
+    map.getCanvas().style.cursor = '';
+  }, [activeTab]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || fellBackRef.current || !layersReadyRef.current || !basemapPlanRef.current) return;
+    setBasemapVisibility(map, basemapPlanRef.current, basemap);
     replaceAttribution(map, basemap === 'satellite' ? SATELLITE_ATTRIBUTION : undefined);
+    syncShadowsAndThemeNow(map);
   }, [basemap]);
 
   useEffect(() => {
@@ -660,7 +947,26 @@ export function MapView({
     const map = mapRef.current;
     if (!map || !layersReadyRef.current) return;
     syncBuildings(map);
+    syncShadeGapBuildings(map);
   }, [runtime]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !layersReadyRef.current) return;
+    syncShadeGapBuildings(map);
+  }, [sgCategories, sgSelectedBuildingId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !layersReadyRef.current) return;
+    syncCanopiesFrame(map);
+  }, [sgPrimaryCanopies, sgFurtherOptions]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !layersReadyRef.current) return;
+    syncWitnessFrame(map);
+  }, [sgWitness]);
 
   useEffect(() => {
     const flushNow = () => {
@@ -669,7 +975,7 @@ export function MapView({
         shadowRafRef.current = null;
         const map = mapRef.current;
         if (!map || !layersReadyRef.current) return;
-        syncShadowsNow(map);
+        syncShadowsAndThemeNow(map);
       });
     };
 
@@ -723,10 +1029,12 @@ export function MapView({
     const map = mapRef.current;
     if (!map) return;
 
-    if (from) {
+    const showRoutePins = activeTab === 'route';
+
+    if (showRoutePins && from) {
       if (!startMarkerRef.current) {
         const marker = new maplibregl.Marker({
-          element: createPinElement(COPY.markers.start, '#1C2430', 'Start'),
+          element: createPinElement(COPY.markers.start, '#14302A', 'Start'),
           draggable: true,
         })
           .setLngLat([from[0], from[1]])
@@ -749,10 +1057,10 @@ export function MapView({
       startMarkerRef.current = null;
     }
 
-    if (!hubTarget && to) {
+    if (showRoutePins && !hubTarget && to) {
       if (!endMarkerRef.current) {
         const marker = new maplibregl.Marker({
-          element: createPinElement(COPY.markers.end, '#0F6B63', 'Destination'),
+          element: createPinElement(COPY.markers.end, '#1F5C4A', 'Destination'),
           draggable: true,
         })
           .setLngLat([to[0], to[1]])
@@ -774,11 +1082,11 @@ export function MapView({
       endMarkerRef.current.remove();
       endMarkerRef.current = null;
     }
-  }, [from, to, hubTarget]);
+  }, [activeTab, from, to, hubTarget]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || activeTab !== 'route') return;
     if (lastFittedKeyRef.current === fitKey) return;
 
     const coords: LngLat[] = [];
@@ -803,13 +1111,13 @@ export function MapView({
 
     const cfg = ZONES[zone];
     map.fitBounds(bounds, {
-      padding: fitPadding(),
+      padding: routeFitPadding(),
       pitch: cfg.pitch,
       bearing: cfg.bearing,
       maxZoom: 16.5,
       duration: prefersReducedMotion() ? 0 : 600,
     });
-  }, [fitKey, outcome, hubTarget, hubRoute, isDay, from, to, zone]);
+  }, [activeTab, fitKey, outcome, hubTarget, hubRoute, isDay, from, to, zone]);
 
   return (
     <>

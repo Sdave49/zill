@@ -15,7 +15,7 @@ export function SeasonToggle({ value, onChange }: SeasonToggleProps) {
     <div
       role="radiogroup"
       aria-label={COPY.seasonsAriaLabel}
-      className="inline-flex shrink-0 rounded-[6px] border border-line bg-ground p-[2px] max-[899px]:grid max-[899px]:w-full max-[899px]:grid-cols-2"
+      className="inline-flex shrink-0 rounded-[2px] border border-hairline bg-ground p-[2px] max-[899px]:grid max-[899px]:w-full max-[899px]:grid-cols-2"
     >
       {SEASON_IDS.map((seasonId) => {
         const active = value === seasonId;
@@ -23,11 +23,11 @@ export function SeasonToggle({ value, onChange }: SeasonToggleProps) {
           <label
             key={seasonId}
             className={[
-              'relative inline-flex min-h-[32px] cursor-pointer select-none items-center justify-center rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px]',
+              'relative inline-flex min-h-[28px] cursor-pointer select-none items-center justify-center rounded-[2px] px-2.5 py-1 text-[12px] leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px]',
               active
-                ? 'bg-[#FFFDF9] text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]'
+                ? 'bg-alabaster text-ink'
                 : 'text-muted hover:text-ink',
-              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-oasis',
+              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-jade-ink',
             ].join(' ')}
           >
             <input

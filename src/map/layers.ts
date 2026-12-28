@@ -1,6 +1,15 @@
 import type maplibregl from 'maplibre-gl';
 import type { FeatureCollection, LineString, Point, Polygon } from 'geojson';
+import {
+  applyBasemapStructure,
+  classifyBasemapLayers,
+  setBasemapOpaqueFillsVisible,
+  type BasemapLayerPlan,
+} from './basemapPaint';
+import { addShadeGapLayers, setShadeGapLayersVisible } from './shadeGapLayers';
 import { SATELLITE_TILE_URL, type BasemapMode } from './style';
+
+export type MapTabMode = 'shadegap' | 'route';
 
 export const SOURCE_IDS = {
   satellite: 'zill-satellite',
@@ -16,6 +25,7 @@ export const LAYER_IDS = {
   satellite: 'zill-satellite',
   shadows: 'zill-shadows',
   buildings: 'zill-buildings',
+  buildingsTall: 'zill-buildings-tall',
   gap: 'zill-gap',
   shortest: 'zill-shortest',
   coolCasing: 'zill-cool-casing',
@@ -24,42 +34,38 @@ export const LAYER_IDS = {
   hubs: 'zill-hubs',
 } as const;
 
+const ROUTE_ONLY_LAYER_IDS: readonly string[] = [
+  LAYER_IDS.buildings,
+  LAYER_IDS.buildingsTall,
+  LAYER_IDS.gap,
+  LAYER_IDS.shortest,
+  LAYER_IDS.coolCasing,
+  LAYER_IDS.cool,
+  LAYER_IDS.acStripe,
+  LAYER_IDS.hubs,
+];
+
 const EMPTY_POLY: FeatureCollection<Polygon> = { type: 'FeatureCollection', features: [] };
 const EMPTY_LINE: FeatureCollection<LineString> = { type: 'FeatureCollection', features: [] };
 const EMPTY_POINT: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
 
-const ENGLISH_LABEL_EXPRESSION: maplibregl.ExpressionSpecification = [
-  'coalesce',
-  ['get', 'name_en'],
-  ['get', 'name:latin'],
-  '',
+const ROUTE_TOWER_COLORS: maplibregl.ExpressionSpecification = [
+  'interpolate',
+  ['linear'],
+  ['get', 'h'],
+  0,
+  '#E6DAC3',
+  20,
+  '#DFD0B6',
+  60,
+  '#D6CDBB',
+  140,
+  '#C3CBC4',
+  250,
+  '#A9BEC0',
+  450,
+  '#CFC6AC',
 ];
-
-function exprUsesNameProperty(value: unknown): boolean {
-  if (typeof value === 'string') {
-    return /\{name([:_][^}]*)?\}/.test(value);
-  }
-  if (!Array.isArray(value)) return false;
-  if (
-    (value[0] === 'get' || value[0] === 'has') &&
-    typeof value[1] === 'string' &&
-    (value[1] === 'name' || value[1].startsWith('name:') || value[1].startsWith('name_'))
-  ) {
-    return true;
-  }
-  return value.some(exprUsesNameProperty);
-}
-
-function useEnglishBasemapLabels(map: maplibregl.Map): void {
-  const layers = map.getStyle().layers ?? [];
-  for (const layer of layers) {
-    if (layer.type !== 'symbol' || layer.id.startsWith('zill-')) continue;
-    const textField = layer.layout?.['text-field'];
-    if (exprUsesNameProperty(textField)) {
-      map.setLayoutProperty(layer.id, 'text-field', ENGLISH_LABEL_EXPRESSION);
-    }
-  }
-}
 
 function findFirstSymbolLayerId(map: maplibregl.Map): string | undefined {
   const layers = map.getStyle().layers ?? [];
@@ -67,15 +73,6 @@ function findFirstSymbolLayerId(map: maplibregl.Map): string | undefined {
     if (layer.type === 'symbol') return layer.id;
   }
   return undefined;
-}
-
-function hideBasemapBuildings(map: maplibregl.Map): void {
-  const layers = map.getStyle().layers ?? [];
-  for (const layer of layers) {
-    if ('source-layer' in layer && layer['source-layer'] === 'building') {
-      map.setLayoutProperty(layer.id, 'visibility', 'none');
-    }
-  }
 }
 
 function ensureSource(
@@ -91,19 +88,24 @@ function ensureSource(
 export interface AddZillLayersOptions {
   readonly basemap?: BasemapMode;
   readonly allowSatellite?: boolean;
+  readonly activeTab?: MapTabMode;
 }
 
 /**
- * Adds Zill sources and layers in strict bottom-to-top order, placing satellite imagery,
- * shadows and 3D building extrusions below the first basemap symbol layer so street names
- * stay legible.
+ * Classifies basemap layers per spec A6, applies visibility/English overrides,
+ * and adds both Route and Shade Gap layer stacks with strict bottom-to-top order.
  */
-export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions = {}): void {
+export function addZillLayers(
+  map: maplibregl.Map,
+  options: AddZillLayersOptions = {},
+): BasemapLayerPlan {
   const basemap: BasemapMode = options.basemap ?? 'map';
   const allowSatellite = options.allowSatellite ?? true;
+  const activeTab: MapTabMode = options.activeTab ?? 'route';
+  const showSat = basemap === 'satellite' && allowSatellite;
 
-  hideBasemapBuildings(map);
-  useEnglishBasemapLabels(map);
+  const plan = classifyBasemapLayers(map);
+  applyBasemapStructure(map, plan, !showSat);
 
   ensureSource(map, SOURCE_IDS.shadows, EMPTY_POLY);
   ensureSource(map, SOURCE_IDS.buildings, EMPTY_POLY);
@@ -131,7 +133,7 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
           type: 'raster',
           source: SOURCE_IDS.satellite,
           layout: {
-            visibility: basemap === 'satellite' ? 'visible' : 'none',
+            visibility: showSat ? 'visible' : 'none',
           },
           paint: {
             'raster-opacity': 0.96,
@@ -150,40 +152,51 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
         type: 'fill',
         source: SOURCE_IDS.shadows,
         paint: {
-          'fill-color': '#16243A',
-          'fill-opacity': basemap === 'satellite' && allowSatellite ? 0.34 : 0.22,
+          'fill-color': '#2B3A45',
+          'fill-opacity': showSat ? 0.34 : 0.20,
         },
       },
       beforeSymbol,
     );
   }
 
+  const routeVis = activeTab === 'route' ? 'visible' : 'none';
+
+  // Spec A8: buildings under 150 m opaque, 150 m+ in a second layer at opacity 0.84.
   if (!map.getLayer(LAYER_IDS.buildings)) {
     map.addLayer(
       {
         id: LAYER_IDS.buildings,
         type: 'fill-extrusion',
         source: SOURCE_IDS.buildings,
+        filter: ['<', ['get', 'h'], 150],
+        layout: { visibility: routeVis },
         paint: {
-          'fill-extrusion-color': [
-            'interpolate',
-            ['linear'],
-            ['get', 'h'],
-            0,
-            '#E8E1D5',
-            35,
-            '#D8D4CA',
-            120,
-            '#C5CED8',
-            280,
-            '#9FB8CF',
-            500,
-            '#8BAAC7',
-          ],
+          'fill-extrusion-color': ROUTE_TOWER_COLORS,
           'fill-extrusion-height': ['get', 'h'],
           'fill-extrusion-base': 0,
           'fill-extrusion-vertical-gradient': true,
-          'fill-extrusion-opacity': 0.9,
+          'fill-extrusion-opacity': 1,
+        },
+      },
+      beforeSymbol,
+    );
+  }
+
+  if (!map.getLayer(LAYER_IDS.buildingsTall)) {
+    map.addLayer(
+      {
+        id: LAYER_IDS.buildingsTall,
+        type: 'fill-extrusion',
+        source: SOURCE_IDS.buildings,
+        filter: ['>=', ['get', 'h'], 150],
+        layout: { visibility: routeVis },
+        paint: {
+          'fill-extrusion-color': ROUTE_TOWER_COLORS,
+          'fill-extrusion-height': ['get', 'h'],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-vertical-gradient': true,
+          'fill-extrusion-opacity': 0.84,
         },
       },
       beforeSymbol,
@@ -195,12 +208,9 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       id: LAYER_IDS.gap,
       type: 'line',
       source: SOURCE_IDS.gap,
-      layout: {
-        'line-cap': 'butt',
-        'line-join': 'round',
-      },
+      layout: { visibility: routeVis, 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
-        'line-color': '#555F6E',
+        'line-color': '#52635C',
         'line-width': 2,
         'line-dasharray': [2, 2],
       },
@@ -212,10 +222,7 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       id: LAYER_IDS.shortest,
       type: 'line',
       source: SOURCE_IDS.shortest,
-      layout: {
-        'line-cap': 'butt',
-        'line-join': 'round',
-      },
+      layout: { visibility: routeVis, 'line-cap': 'butt', 'line-join': 'round' },
       paint: {
         'line-color': '#D9532F',
         'line-width': 4,
@@ -229,12 +236,9 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       id: LAYER_IDS.coolCasing,
       type: 'line',
       source: SOURCE_IDS.cool,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
+      layout: { visibility: routeVis, 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#FFFDF9',
+        'line-color': '#F6F1E6',
         'line-width': 9,
       },
     });
@@ -245,10 +249,7 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       id: LAYER_IDS.cool,
       type: 'line',
       source: SOURCE_IDS.cool,
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
+      layout: { visibility: routeVis, 'line-cap': 'round', 'line-join': 'round' },
       paint: {
         'line-color': [
           'match',
@@ -272,12 +273,9 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       type: 'line',
       source: SOURCE_IDS.cool,
       filter: ['==', ['get', 'kind'], 'ac'],
-      layout: {
-        'line-cap': 'round',
-        'line-join': 'round',
-      },
+      layout: { visibility: routeVis, 'line-cap': 'round', 'line-join': 'round' },
       paint: {
-        'line-color': '#FFFDF9',
+        'line-color': '#F6F1E6',
         'line-width': 2,
       },
     });
@@ -288,22 +286,42 @@ export function addZillLayers(map: maplibregl.Map, options: AddZillLayersOptions
       id: LAYER_IDS.hubs,
       type: 'circle',
       source: SOURCE_IDS.hubs,
+      layout: { visibility: routeVis },
       paint: {
         'circle-radius': 7,
-        'circle-color': ['match', ['get', 'access'], 'riders', '#1C2430', '#0284C7'],
+        'circle-color': ['match', ['get', 'access'], 'riders', '#14302A', '#0284C7'],
         'circle-stroke-width': 2,
-        'circle-stroke-color': '#FFFDF9',
+        'circle-stroke-color': '#F6F1E6',
       },
     });
   }
+
+  addShadeGapLayers(map, beforeSymbol, activeTab === 'shadegap');
+
+  return plan;
 }
 
-export function setBasemapVisibility(map: maplibregl.Map, basemap: BasemapMode): void {
+export function setActiveTabLayers(map: maplibregl.Map, activeTab: MapTabMode): void {
+  const routeVal = activeTab === 'route' ? 'visible' : 'none';
+  for (const id of ROUTE_ONLY_LAYER_IDS) {
+    if (map.getLayer(id)) {
+      map.setLayoutProperty(id, 'visibility', routeVal);
+    }
+  }
+  setShadeGapLayersVisible(map, activeTab === 'shadegap');
+}
+
+export function setBasemapVisibility(
+  map: maplibregl.Map,
+  plan: BasemapLayerPlan,
+  basemap: BasemapMode,
+): void {
   const showSat = basemap === 'satellite';
+  setBasemapOpaqueFillsVisible(map, plan, !showSat);
   if (map.getLayer(LAYER_IDS.satellite)) {
     map.setLayoutProperty(LAYER_IDS.satellite, 'visibility', showSat ? 'visible' : 'none');
   }
   if (map.getLayer(LAYER_IDS.shadows)) {
-    map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', showSat ? 0.34 : 0.22);
+    map.setPaintProperty(LAYER_IDS.shadows, 'fill-opacity', showSat ? 0.34 : 0.20);
   }
 }

@@ -36,32 +36,32 @@ export function RouteTable({ shortest, cool }: RouteTableProps) {
   ];
 
   return (
-    <table className="w-full border-collapse text-xs leading-4">
+    <table className="w-full border-collapse text-[11px] leading-4">
       <thead>
-        <tr className="border-b border-line text-muted">
-          <th className="py-1.5 pr-1.5 text-left font-normal" scope="col">
+        <tr className="border-b border-hairline text-muted">
+          <th className="py-1 pr-1 text-left font-normal" scope="col">
             <span className="sr-only">Metric</span>
           </th>
-          <th className="px-1.5 py-1.5 text-right font-medium" scope="col">
+          <th className="px-1 py-1 text-right font-medium" scope="col">
             {COPY.tableColumns.shortest}
           </th>
-          <th className="py-1.5 pl-1.5 text-right font-semibold text-ink" scope="col">
+          <th className="py-1 pl-1 text-right font-medium text-ink" scope="col">
             {COPY.tableColumns.cool}
           </th>
         </tr>
       </thead>
       <tbody>
         {rows.map((row) => (
-          <tr key={row.label} className="border-b border-line/70 last:border-b-0">
-            <th className="py-2 pr-1.5 text-left font-normal text-muted whitespace-nowrap" scope="row">
+          <tr key={row.label} className="border-b border-hairline/70 last:border-b-0">
+            <th className="py-1.5 pr-1 text-left font-normal text-muted whitespace-nowrap" scope="row">
               {row.label}
             </th>
-            <td className="px-1.5 py-2 text-right font-mono text-muted tabular-nums whitespace-nowrap">
+            <td className="px-1 py-1.5 text-right font-mono text-muted tabular-nums whitespace-nowrap">
               {row.shortest}
             </td>
             <td
               className={[
-                'py-2 pl-1.5 text-right font-mono tabular-nums whitespace-nowrap',
+                'py-1.5 pl-1 text-right font-mono tabular-nums whitespace-nowrap',
                 row.emphasizeCool ? 'font-semibold text-ink' : 'font-medium text-ink',
               ].join(' ')}
             >

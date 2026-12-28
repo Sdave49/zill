@@ -21,7 +21,7 @@ export function BasemapToggle({
     <div
       role="radiogroup"
       aria-label={COPY.basemapAriaLabel}
-      className="pointer-events-auto inline-flex rounded-full border border-line bg-[#FFFDF9] p-[2px] shadow-[0_1px_2px_rgb(28_36_48/0.08)]"
+      className="pointer-events-auto inline-flex rounded-[2px] border border-hairline bg-ground p-[2px]"
     >
       {CHOICES.map((choice) => {
         const active = value === choice;
@@ -30,13 +30,13 @@ export function BasemapToggle({
           <label
             key={choice}
             className={[
-              'relative inline-flex min-h-[32px] select-none items-center justify-center rounded-full px-3 py-1 text-xs leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[40px] max-[899px]:px-3.5',
+              'relative inline-flex min-h-[32px] select-none items-center justify-center rounded-[2px] px-2.5 py-1 text-[12px] leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px] max-[899px]:px-3',
               disabled
                 ? 'cursor-not-allowed text-muted/50'
                 : active
-                  ? 'cursor-pointer bg-ink text-[#FFFDF9] shadow-[0_1px_2px_rgb(28_36_48/0.14)]'
+                  ? 'cursor-pointer bg-alabaster text-ink'
                   : 'cursor-pointer text-muted hover:text-ink',
-              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-oasis',
+              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-jade-ink',
             ].join(' ')}
           >
             <input

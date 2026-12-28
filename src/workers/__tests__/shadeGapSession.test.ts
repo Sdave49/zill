@@ -306,11 +306,86 @@ describe('shadeGap session', () => {
       minCanopyM: 20,
       maxCanopies: 3,
     });
+    await session.handleMessage({
+      type: 'evaluate',
+      requestId: 7,
+      minutes: 780,
+      season: 'summer',
+      capSec: 180,
+      edgeIndices: [],
+    });
     await session.handleMessage({ type: 'witness', requestId: 6, buildingId: 'x' });
 
     expect(posted.map((m) => ({ type: m.type, requestId: m.requestId }))).toEqual([
       { type: 'error', requestId: 5 },
+      { type: 'error', requestId: 7 },
       { type: 'error', requestId: 6 },
     ]);
+  });
+
+  it('evaluates fixed canopies across times and includes categories in baseline', async () => {
+    const posted: ShadeGapResponse[] = [];
+    const scheduler = createManualScheduler();
+    const session = createShadeGapSession({
+      post: (msg) => posted.push(msg),
+      schedule: scheduler.schedule,
+      loadZoneData: async (zone) => makeFixture(zone, 3),
+      sliceYields: 1,
+    });
+
+    await session.handleMessage({ type: 'init', requestId: 1, zone: 'marina' });
+    await session.handleMessage({
+      type: 'run',
+      requestId: 2,
+      minutes: 780,
+      season: 'summer',
+      capSec: 90,
+      minCanopyM: 20,
+      maxCanopies: 3,
+    });
+    const baseline = posted.find((m) => m.type === 'baseline');
+    expect(baseline?.type).toBe('baseline');
+    if (baseline?.type === 'baseline') {
+      expect(baseline.categories).toEqual({
+        'marina-b0': 'lostToSun',
+        'marina-b1': 'lostToSun',
+        'marina-b2': 'lostToSun',
+      });
+      expect(baseline.lostToSunCount).toBe(3);
+    }
+
+    // Evaluate with fixed edge index 1 before run 2 finishes: cancels run 2 cleanly.
+    await session.handleMessage({
+      type: 'evaluate',
+      requestId: 3,
+      minutes: 780,
+      season: 'summer',
+      capSec: 90,
+      edgeIndices: [1],
+    });
+    scheduler.flushAll();
+
+    expect(posted.filter((m) => m.requestId === 2).map((m) => m.type)).toEqual([
+      'baseline',
+      'cancelled',
+    ]);
+    const evalMsg = posted.find((m) => m.requestId === 3);
+    expect(evalMsg?.type).toBe('evaluate');
+    if (evalMsg?.type === 'evaluate') {
+      expect(evalMsg.totalReachable).toBe(1);
+      expect(evalMsg.reconnectedCount).toBe(1);
+      expect(evalMsg.lostToSunCount).toBe(2);
+      expect(evalMsg.categories['marina-b0']).toBe('reconnected');
+      expect(evalMsg.categories['marina-b1']).toBe('lostToSun');
+    }
+
+    // Witness after evaluate reflects the fixed-canopy evaluation.
+    await session.handleMessage({ type: 'witness', requestId: 4, buildingId: 'marina-b0' });
+    const wit = posted.find((m) => m.requestId === 4);
+    expect(wit?.type).toBe('witness');
+    if (wit?.type === 'witness') {
+      expect(wit.category).toBe('reconnected');
+      expect(wit.after?.nodeIds).toEqual([0, 1, 2, 3]);
+    }
   });
 });

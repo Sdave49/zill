@@ -1,8 +1,9 @@
 import { useImperativeHandle, useRef, type Ref } from 'react';
 import type { SunState } from '../types/geo';
+import { computeMapTheme, type MapTheme } from './theme';
 
 export interface SkyOverlayHandle {
-  update(sun: SunState, bearingDeg: number, pitchDeg: number): void;
+  update(sun: SunState, bearingDeg: number, pitchDeg: number, theme?: MapTheme): void;
 }
 
 export interface SkyOverlayProps {
@@ -33,17 +34,17 @@ interface CloudConfig {
   readonly baseOpacity: number;
 }
 
+// Cirrus base opacities sum visually low and the container band caps total opacity at <= 0.30.
 const CLOUDS: readonly CloudConfig[] = [
-  { id: 'c1', topPct: 3, widthPct: 40, heightPx: 42, durationSec: 112, delaySec: -18, baseOpacity: 0.9 },
-  { id: 'c2', topPct: 10, widthPct: 30, heightPx: 30, durationSec: 88, delaySec: -52, baseOpacity: 0.72 },
-  { id: 'c3', topPct: 16, widthPct: 46, heightPx: 36, durationSec: 140, delaySec: -94, baseOpacity: 0.64 },
-  { id: 'c4', topPct: 6, widthPct: 26, heightPx: 26, durationSec: 98, delaySec: -6, baseOpacity: 0.56 },
+  { id: 'c1', topPct: 3, widthPct: 40, heightPx: 42, durationSec: 112, delaySec: -18, baseOpacity: 0.95 },
+  { id: 'c2', topPct: 10, widthPct: 30, heightPx: 30, durationSec: 88, delaySec: -52, baseOpacity: 0.78 },
+  { id: 'c3', topPct: 16, widthPct: 46, heightPx: 36, durationSec: 140, delaySec: -94, baseOpacity: 0.68 },
+  { id: 'c4', topPct: 6, widthPct: 26, heightPx: 26, durationSec: 98, delaySec: -6, baseOpacity: 0.60 },
 ];
 
 /**
- * Pure GPU-composited atmospheric overlay synchronized imperatively with SunState and MapLibre
- * camera bearing/pitch so orbiting or dragging the time slider triggers zero React re-renders
- * and zero per-frame gradient re-rasterization.
+ * Pure GPU-composited atmospheric overlay synchronized imperatively with SunState and camera.
+ * Enforces spec A7 limits: cirrus <= 0.30 opacity; rays <= 0.18 opacity and only below 25 deg.
  */
 export function SkyOverlay({ ref }: SkyOverlayProps) {
   const sunRigRef = useRef<HTMLDivElement | null>(null);
@@ -58,7 +59,7 @@ export function SkyOverlay({ ref }: SkyOverlayProps) {
   const lastCloudBucketRef = useRef<string>('');
 
   useImperativeHandle(ref, () => ({
-    update(sun: SunState, bearingDeg: number, pitchDeg: number) {
+    update(sun: SunState, bearingDeg: number, pitchDeg: number, providedTheme?: MapTheme) {
       const sunRig = sunRigRef.current;
       const bloomDay = bloomDayRef.current;
       const bloomWarm = bloomWarmRef.current;
@@ -82,55 +83,50 @@ export function SkyOverlay({ ref }: SkyOverlayProps) {
         return;
       }
 
-      // Fade smoothly to nothing when looking straight down so flat cartographic views stay crisp.
+      const theme = providedTheme ?? computeMapTheme(sun);
       const pitchVis = smoothstep(14, 44, pitchDeg);
-      const isNight = !sun.isDay || sun.altitudeDeg <= -0.25;
+      const isNight = !sun.isDay || sun.altitudeDeg <= 0;
       const alt = sun.altitudeDeg;
 
-      // Horizontal position from shortest angular delta between sun azimuth and camera bearing.
       const deltaDeg = shortestAngleDeltaDeg(sun.azimuthDeg, bearingDeg);
       const absDelta = Math.abs(deltaDeg);
       const xPct = 50 + (deltaDeg / 48) * 50;
 
-      // Vertical position in the upper sky band driven by sun altitude vs camera pitch.
       const pitchLift = clamp((pitchDeg - 40) / 35, 0, 1);
       const altNorm = clamp(alt / 75, 0, 1);
       const yPct = clamp(24 + pitchLift * 10 - altNorm * 22, 4, 34);
 
-      const altFade = isNight ? 0 : smoothstep(0, 7, alt);
-      const overheadSoften = 1 - smoothstep(52, 84, alt) * 0.45;
       const fovFade = 1 - smoothstep(34, 88, absDelta);
-      const rayVisibility = pitchVis * altFade * fovFade * overheadSoften;
+      const rayOpacity = clamp(pitchVis * fovFade * theme.rayOpacityCap, 0, 0.18);
+      const bloomOpacity = isNight ? 0 : pitchVis * fovFade * smoothstep(0, 7, alt) * 0.24;
 
-      // Warm gold below 22 deg, crisp white-gold higher up (cross-fade pre-baked layers via opacity).
-      const warmth = 1 - smoothstep(12, 34, alt);
+      const warmth = 1 - smoothstep(12, 28, alt);
       const dayShare = 1 - warmth;
 
       sunRig.style.transform = `translate3d(${xPct.toFixed(2)}vw, ${yPct.toFixed(2)}vh, 0)`;
 
-      bloomDay.style.opacity = (rayVisibility * dayShare).toFixed(3);
-      bloomWarm.style.opacity = (rayVisibility * warmth).toFixed(3);
+      bloomDay.style.opacity = (bloomOpacity * dayShare).toFixed(3);
+      bloomWarm.style.opacity = (bloomOpacity * warmth).toFixed(3);
 
-      const rayStrength = rayVisibility * (0.44 + warmth * 0.34);
-      raysDay.style.opacity = (rayStrength * dayShare).toFixed(3);
-      raysWarm.style.opacity = (rayStrength * warmth).toFixed(3);
+      raysDay.style.opacity = (rayOpacity * dayShare).toFixed(3);
+      raysWarm.style.opacity = (rayOpacity * warmth).toFixed(3);
 
-      tintNight.style.opacity = (isNight ? pitchVis : 0).toFixed(3);
-      tintDay.style.opacity = (isNight ? 0 : pitchVis * dayShare).toFixed(3);
-      tintWarm.style.opacity = (isNight ? 0 : pitchVis * warmth).toFixed(3);
+      tintNight.style.opacity = (isNight ? pitchVis * 0.55 : 0).toFixed(3);
+      tintDay.style.opacity = (isNight ? 0 : pitchVis * dayShare * 0.5).toFixed(3);
+      tintWarm.style.opacity = (isNight ? 0 : pitchVis * warmth * 0.55).toFixed(3);
 
-      cloudsBand.style.opacity = (pitchVis * (isNight ? 0.52 : 0.92)).toFixed(3);
-      const bucket = isNight ? 'night' : warmth > 0.55 ? 'warm' : warmth > 0.2 ? 'soft' : 'day';
+      cloudsBand.style.opacity = clamp(pitchVis * theme.cirrusOpacityCap, 0, 0.30).toFixed(3);
+      const bucket = theme.phase;
       if (bucket !== lastCloudBucketRef.current) {
         lastCloudBucketRef.current = bucket;
         const cloudColor =
-          bucket === 'night'
-            ? 'rgb(138 160 192 / 0.20)'
-            : bucket === 'warm'
-              ? 'rgb(255 232 198 / 0.40)'
-              : bucket === 'soft'
-                ? 'rgb(255 244 226 / 0.36)'
-                : 'rgb(255 253 249 / 0.34)';
+          bucket === 'night' || bucket === 'twilight'
+            ? 'rgb(127 163 166 / 0.55)'
+            : bucket === 'golden'
+              ? 'rgb(255 232 198 / 0.72)'
+              : bucket === 'dawn'
+                ? 'rgb(255 235 224 / 0.70)'
+                : 'rgb(255 253 247 / 0.72)';
         cloudsBand.style.setProperty('--zill-cloud-color', cloudColor);
       }
     },
@@ -143,30 +139,30 @@ export function SkyOverlay({ ref }: SkyOverlayProps) {
     >
       <div
         ref={tintDayRef}
-        className="absolute inset-x-0 top-0 h-[38vh] opacity-0"
+        className="absolute inset-x-0 top-0 h-[36vh] opacity-0"
         style={{
           background:
-            'linear-gradient(to bottom, rgb(220 234 248 / 0.20) 0%, rgb(220 234 248 / 0) 100%)',
+            'linear-gradient(to bottom, rgb(143 192 218 / 0.24) 0%, rgb(143 192 218 / 0) 100%)',
         }}
       />
       <div
         ref={tintWarmRef}
-        className="absolute inset-x-0 top-0 h-[38vh] opacity-0"
+        className="absolute inset-x-0 top-0 h-[36vh] opacity-0"
         style={{
           background:
-            'linear-gradient(to bottom, rgb(248 214 168 / 0.28) 0%, rgb(248 214 168 / 0) 100%)',
+            'linear-gradient(to bottom, rgb(242 182 107 / 0.28) 0%, rgb(242 182 107 / 0) 100%)',
         }}
       />
       <div
         ref={tintNightRef}
-        className="absolute inset-x-0 top-0 h-[38vh] opacity-0"
+        className="absolute inset-x-0 top-0 h-[36vh] opacity-0"
         style={{
           background:
-            'linear-gradient(to bottom, rgb(34 54 84 / 0.34) 0%, rgb(34 54 84 / 0) 100%)',
+            'linear-gradient(to bottom, rgb(14 32 36 / 0.36) 0%, rgb(14 32 36 / 0) 100%)',
         }}
       />
 
-      <div ref={cloudsBandRef} className="zill-clouds-band absolute inset-x-0 top-0 h-[34vh]">
+      <div ref={cloudsBandRef} className="zill-clouds-band absolute inset-x-0 top-0 h-[32vh] opacity-0">
         {CLOUDS.map((cloud) => (
           <div
             key={cloud.id}

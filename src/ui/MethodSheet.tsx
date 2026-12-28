@@ -65,7 +65,7 @@ export function MethodSheet({ open, onClose }: MethodSheetProps) {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-ink/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/30 p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -75,27 +75,39 @@ export function MethodSheet({ open, onClose }: MethodSheetProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="w-full max-w-[480px] rounded-[10px] border border-line bg-[#FFFDF9] p-6 shadow-[0_8px_24px_rgb(28_36_48/0.18)]"
+        className="max-h-[85dvh] w-full max-w-[540px] overflow-y-auto rounded-[4px] border border-hairline bg-alabaster p-5"
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <h2 id={titleId} className="text-base leading-6 font-semibold text-ink">
-            {COPY.methodLink}
+        <div className="mb-3 flex items-start justify-between gap-4 border-b border-hairline pb-3">
+          <h2 id={titleId} className="text-[16px] leading-6 font-medium text-ink">
+            {COPY.methodHeading}
           </h2>
           <button
             ref={closeBtnRef}
             type="button"
             onClick={onClose}
-            className="min-h-[36px] shrink-0 cursor-pointer rounded-[6px] border border-line bg-ground px-3 py-1.5 text-xs leading-4 font-medium text-ink transition-colors hover:bg-line/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oasis max-[899px]:min-h-[44px]"
+            className="min-h-[36px] shrink-0 cursor-pointer rounded-[2px] border border-hairline bg-ground px-3 py-1.5 text-[12px] leading-4 font-medium text-ink transition-colors hover:bg-hairline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jade-ink max-[899px]:min-h-[44px]"
           >
             {COPY.methodClose}
           </button>
         </div>
 
-        <div className="flex flex-col gap-3 text-sm leading-5 text-ink">
+        <section className="mb-4 flex flex-col gap-2 text-[13px] leading-5 text-ink">
+          <h3 className="text-[13px] leading-5 font-medium text-ink">
+            {COPY.method.shadeGapHeading}
+          </h3>
+          {COPY.method.shadeGapParagraphs.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </section>
+
+        <section className="flex flex-col gap-2 border-t border-hairline pt-3 text-[13px] leading-5 text-ink">
+          <h3 className="text-[13px] leading-5 font-medium text-ink">
+            {COPY.method.routeHeading}
+          </h3>
           {COPY.method.paragraphs.map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>
           ))}
-        </div>
+        </section>
       </div>
     </div>
   );

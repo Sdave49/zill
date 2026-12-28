@@ -11,11 +11,20 @@ export interface ShadeGapRunParams {
   readonly allowRevisit?: boolean;
 }
 
+export interface ShadeGapEvaluateParams {
+  readonly minutes: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly allowRevisit?: boolean;
+}
+
 export type ShadeGapListener = (message: ShadeGapResponse) => void;
 
 export interface ShadeGapClient {
   init: (zone: ZoneId) => number;
   run: (params: ShadeGapRunParams) => number;
+  evaluate: (params: ShadeGapEvaluateParams) => number;
   cancel: (requestId: number) => void;
   witness: (buildingId: string) => number;
   onMessage: (listener: ShadeGapListener) => () => void;
@@ -24,8 +33,6 @@ export interface ShadeGapClient {
 
 /**
  * Typed wrapper around shadeGap.worker.ts.
- * Not yet imported by the app UI (Step 1 ships engine, diagnostics, and worker only);
- * in-browser worker execution will be verified in Step 2.
  */
 export function createShadeGapClient(): ShadeGapClient {
   const worker = new Worker(new URL('./shadeGap.worker.ts', import.meta.url), {
@@ -40,7 +47,15 @@ export function createShadeGapClient(): ShadeGapClient {
     }
   };
 
+  const onWorkerError = (event: ErrorEvent): void => {
+    const message = event.message || 'The Shade Gap worker stopped unexpectedly.';
+    for (const listener of listeners) {
+      listener({ type: 'error', requestId: 0, message });
+    }
+  };
+
   worker.addEventListener('message', onWorkerMessage);
+  worker.addEventListener('error', onWorkerError);
 
   const send = (message: ShadeGapRequest): void => {
     worker.postMessage(message);
@@ -66,6 +81,19 @@ export function createShadeGapClient(): ShadeGapClient {
       });
       return requestId;
     },
+    evaluate(params: ShadeGapEvaluateParams): number {
+      const requestId = nextRequestId++;
+      send({
+        type: 'evaluate',
+        requestId,
+        minutes: params.minutes,
+        season: params.season,
+        capSec: params.capSec,
+        edgeIndices: params.edgeIndices,
+        allowRevisit: params.allowRevisit,
+      });
+      return requestId;
+    },
     cancel(requestId: number): void {
       send({ type: 'cancel', requestId });
     },
@@ -82,6 +110,7 @@ export function createShadeGapClient(): ShadeGapClient {
     },
     terminate(): void {
       worker.removeEventListener('message', onWorkerMessage);
+      worker.removeEventListener('error', onWorkerError);
       listeners.clear();
       worker.terminate();
     },

@@ -16,7 +16,7 @@ export function ModeSelector({ value, onChange }: ModeSelectorProps) {
       <div
         role="radiogroup"
         aria-label="Routing mode"
-        className="grid grid-cols-3 rounded-[6px] border border-line bg-ground p-[2px]"
+        className="grid grid-cols-3 rounded-[2px] border border-hairline bg-ground p-[2px]"
       >
         {MODE_IDS.map((modeId) => {
           const active = value === modeId;
@@ -24,11 +24,11 @@ export function ModeSelector({ value, onChange }: ModeSelectorProps) {
             <label
               key={modeId}
               className={[
-                'relative inline-flex min-h-[36px] cursor-pointer select-none items-center justify-center rounded-[4px] px-1.5 py-1.5 text-center text-xs leading-4 font-medium transition-colors max-[899px]:min-h-[44px]',
+                'relative inline-flex min-h-[34px] cursor-pointer select-none items-center justify-center rounded-[2px] px-1.5 py-1 text-center text-[12px] leading-4 font-medium transition-colors max-[899px]:min-h-[44px]',
                 active
-                  ? 'bg-[#FFFDF9] text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]'
+                  ? 'bg-alabaster text-ink'
                   : 'text-muted hover:text-ink',
-                'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-oasis',
+                'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-jade-ink',
               ].join(' ')}
             >
               <input

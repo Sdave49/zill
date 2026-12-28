@@ -15,7 +15,7 @@ import type {
   OptimizeResult,
   ReachResult,
 } from '../engine/shadeGap/types';
-import type { RunRequest, ShadeGapRequest, ShadeGapResponse } from './shadeGap.protocol';
+import type { EvaluateRequest, RunRequest, ShadeGapRequest, ShadeGapResponse } from './shadeGap.protocol';
 
 export interface LoadedZoneData {
   readonly dataset: ZoneDataset;
@@ -84,6 +84,7 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
   let cancelScheduled: (() => void) | null = null;
   let activeCanopySet = new Set<number>();
   let snapshot: SnapshotState | null = null;
+  let witnessSnapshot: SnapshotState | null = null;
 
   const stopActiveRun = (emitCancelled: boolean): void => {
     if (cancelScheduled !== null) {
@@ -107,6 +108,7 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
     destinations = [];
     sources = [];
     snapshot = null;
+    witnessSnapshot = null;
 
     try {
       const { dataset, hubs } = await loadZoneData(zone);
@@ -175,13 +177,15 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
 
     activeRunId = runId;
     activeCanopySet = new Set<number>();
-    snapshot = {
+    const baseSnapshot: SnapshotState = {
       adjacency,
       noCap,
       baseline,
       current: baseline,
       canopies: activeCanopySet,
     };
+    snapshot = baseSnapshot;
+    witnessSnapshot = baseSnapshot;
 
     const baseCategories = classifyAllDestinations(noCap, baseline, baseline);
     const baseCounts = countCategories(baseCategories);
@@ -231,13 +235,17 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
           const event = next.value;
           if (event.kind === 'canopy') {
             activeCanopySet.add(event.canopy.edgeIndex);
-            snapshot = {
+            const nextSnap: SnapshotState = {
               adjacency,
               noCap,
               baseline,
               current: event.reach,
               canopies: new Set<number>(activeCanopySet),
             };
+            snapshot = nextSnap;
+            if (activeCanopySet.size <= 3) {
+              witnessSnapshot = nextSnap;
+            }
             const cats = classifyAllDestinations(noCap, baseline, event.reach);
             const counts = countCategories(cats);
             post({
@@ -249,13 +257,17 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
             });
           } else if (event.kind === 'done') {
             const { result } = event;
-            snapshot = {
+            const finalSnap: SnapshotState = {
               adjacency,
               noCap: result.noCap,
               baseline: result.baseline,
               current: result.finalReach,
               canopies: new Set<number>(activeCanopySet),
             };
+            snapshot = finalSnap;
+            if (activeCanopySet.size <= 3) {
+              witnessSnapshot = finalSnap;
+            }
             const cats = classifyAllDestinations(result.noCap, result.baseline, result.finalReach);
             const counts = countCategories(cats);
             activeGenerator = null;
@@ -296,6 +308,78 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
     cancelScheduled = schedule(runSlice);
   };
 
+  const handleEvaluate = (req: EvaluateRequest): void => {
+    stopActiveRun(true);
+    if (disposed) return;
+    if (runtime === null) {
+      post({
+        type: 'error',
+        requestId: req.requestId,
+        message: 'Zone is not initialized. Send init before evaluate.',
+      });
+      return;
+    }
+
+    const allowRevisit = req.allowRevisit ?? false;
+    const adjacency = runtime.buildAdjacency(req.season, req.minutes, 'commuter');
+    const fixedCanopies = new Set<number>(req.edgeIndices);
+
+    const noCap = searchReach({
+      adjacency,
+      sources,
+      destinations,
+      capSec: Infinity,
+      allowRevisit,
+    });
+    const baseline = searchReach({
+      adjacency,
+      sources,
+      destinations,
+      capSec: req.capSec,
+      allowRevisit,
+    });
+    const current =
+      fixedCanopies.size > 0
+        ? searchReach({
+            adjacency,
+            sources,
+            destinations,
+            capSec: req.capSec,
+            allowRevisit,
+            canopies: fixedCanopies,
+          })
+        : baseline;
+
+    const evalSnap: SnapshotState = {
+      adjacency,
+      noCap,
+      baseline,
+      current,
+      canopies: fixedCanopies,
+    };
+    snapshot = evalSnap;
+    witnessSnapshot = evalSnap;
+
+    const categories = classifyAllDestinations(noCap, baseline, current);
+    const counts = countCategories(categories);
+    post({
+      type: 'evaluate',
+      requestId: req.requestId,
+      minutes: req.minutes,
+      season: req.season,
+      capSec: req.capSec,
+      edgeIndices: req.edgeIndices,
+      noCapCount: noCap.reachableCount,
+      baselineCount: baseline.reachableCount,
+      totalReachable: current.reachableCount,
+      tooFarCount: counts.tooFarCount,
+      notCountedCount: counts.notCountedCount,
+      lostToSunCount: counts.lostToSunCount,
+      reconnectedCount: counts.reconnectedCount,
+      categories,
+    });
+  };
+
   const handleCancel = (requestId: number): void => {
     if (activeRunId === requestId) {
       stopActiveRun(true);
@@ -304,7 +388,8 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
 
   const handleWitness = (requestId: number, buildingId: string): void => {
     if (disposed) return;
-    if (runtime === null || snapshot === null) {
+    const activeSnap = witnessSnapshot ?? snapshot;
+    if (runtime === null || activeSnap === null) {
       post({
         type: 'error',
         requestId,
@@ -313,7 +398,7 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
       return;
     }
 
-    const dest = snapshot.noCap.destinations.find((d) => d.buildingId === buildingId);
+    const dest = activeSnap.noCap.destinations.find((d) => d.buildingId === buildingId);
     if (!dest) {
       post({
         type: 'error',
@@ -323,19 +408,24 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
       return;
     }
 
-    const category = classifyDestination(dest, snapshot.noCap, snapshot.baseline, snapshot.current);
+    const category = classifyDestination(
+      dest,
+      activeSnap.noCap,
+      activeSnap.baseline,
+      activeSnap.current,
+    );
     const before = buildWitnessPath(
-      snapshot.noCap,
+      activeSnap.noCap,
       buildingId,
-      snapshot.adjacency,
+      activeSnap.adjacency,
       runtime.dataset.nodes,
     );
     const after = buildWitnessPath(
-      snapshot.current,
+      activeSnap.current,
       buildingId,
-      snapshot.adjacency,
+      activeSnap.adjacency,
       runtime.dataset.nodes,
-      snapshot.canopies,
+      activeSnap.canopies,
     );
 
     post({
@@ -357,6 +447,9 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
           return;
         case 'run':
           handleRun(message);
+          return;
+        case 'evaluate':
+          handleEvaluate(message);
           return;
         case 'cancel':
           handleCancel(message.requestId);

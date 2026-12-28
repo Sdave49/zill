@@ -15,7 +15,7 @@ export function ZoneSwitch({ value, onChange }: ZoneSwitchProps) {
     <div
       role="radiogroup"
       aria-label={COPY.zonesAriaLabel}
-      className="inline-flex rounded-[6px] border border-line bg-ground p-[2px]"
+      className="inline-flex rounded-[2px] border border-hairline bg-ground p-[2px]"
     >
       {ZONE_IDS.map((zoneId) => {
         const active = value === zoneId;
@@ -23,11 +23,11 @@ export function ZoneSwitch({ value, onChange }: ZoneSwitchProps) {
           <label
             key={zoneId}
             className={[
-              'relative inline-flex min-h-[32px] cursor-pointer select-none items-center justify-center rounded-[4px] px-3 py-1.5 text-xs leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px] max-[899px]:px-2.5',
+              'relative inline-flex min-h-[32px] cursor-pointer select-none items-center justify-center rounded-[2px] px-2.5 py-1 text-[12px] leading-4 font-medium whitespace-nowrap transition-colors max-[899px]:min-h-[44px]',
               active
-                ? 'bg-[#FFFDF9] text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]'
+                ? 'bg-alabaster text-ink'
                 : 'text-muted hover:text-ink',
-              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-oasis',
+              'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-jade-ink',
             ].join(' ')}
           >
             <input

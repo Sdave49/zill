@@ -8,10 +8,10 @@ export interface LegendProps {
 }
 
 export function Legend({ mode, inline = false, raised = false }: LegendProps) {
-  const bottomClass = raised ? 'bottom-[54px]' : 'bottom-9';
+  const bottomClass = raised ? 'bottom-[110px]' : 'bottom-[96px]';
   const containerClass = inline
-    ? 'flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-xs leading-4 text-muted'
-    : `pointer-events-auto fixed right-4 ${bottomClass} z-10 flex max-w-[300px] flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[10px] border border-line bg-[#FFFDF9] px-3 py-2 text-[11px] leading-4 text-muted shadow-[0_1px_2px_rgb(28_36_48/0.08)] min-[1100px]:max-w-[340px]`;
+    ? 'flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-hairline pt-2.5 text-[11px] leading-4 text-muted'
+    : `pointer-events-auto fixed right-4 ${bottomClass} z-10 flex max-w-[324px] flex-wrap items-center gap-x-3 gap-y-1 rounded-[2px] border border-hairline bg-alabaster-solid px-2.5 py-1.5 text-[11px] leading-4 text-muted`;
 
   return (
     <div aria-label="Map legend" className={containerClass}>

@@ -128,7 +128,7 @@ export function ComparisonCard({
       <aside
         aria-label="Route comparison"
         aria-live="polite"
-        className="zill-panel-surface pointer-events-auto fixed top-4 right-4 z-20"
+        className="zill-panel-surface pointer-events-auto fixed top-14 right-4 z-20"
       >
         <button
           type="button"
@@ -136,7 +136,7 @@ export function ComparisonCard({
           aria-label={COPY.panels.expandComparison}
           title={`${COPY.panels.expandComparison} (${COPY.panels.toggleShortcutHint})`}
           onClick={onToggleCollapse}
-          className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center gap-2 rounded-full border border-line bg-panel px-3.5 py-1.5 text-xs leading-4 font-semibold text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)] backdrop-blur-sm transition-colors hover:bg-[#FFFDF9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oasis"
+          className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center gap-2 rounded-[2px] border border-hairline bg-alabaster-solid px-3 py-1.5 text-[12px] leading-4 font-medium text-ink transition-colors hover:bg-alabaster focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jade-ink"
         >
           <CollapsedSummary
             showHub={showHub}
@@ -155,7 +155,7 @@ export function ComparisonCard({
     <aside
       aria-label="Route comparison"
       aria-live="polite"
-      className="zill-panel-surface pointer-events-auto fixed top-4 right-4 z-20 flex max-h-[calc(100dvh-140px)] w-[300px] flex-col gap-3 overflow-y-auto rounded-[10px] border border-line bg-panel p-4 shadow-[0_1px_2px_rgb(28_36_48/0.08)] backdrop-blur-sm min-[1100px]:w-[340px]"
+      className="zill-panel-surface pointer-events-auto fixed top-14 right-4 z-20 flex max-h-[calc(100dvh-204px)] w-[324px] flex-col gap-3 overflow-y-auto rounded-[2px] border border-hairline bg-alabaster-solid p-3.5"
     >
       {showHub ? (
         <HubSummary hubRoute={hubRoute} hasStart={hasStart} onToggleCollapse={onToggleCollapse} />

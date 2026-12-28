@@ -35,7 +35,17 @@ export interface WitnessRequest {
   readonly buildingId: string;
 }
 
-export type ShadeGapRequest = InitRequest | RunRequest | CancelRequest | WitnessRequest;
+export interface EvaluateRequest {
+  readonly type: 'evaluate';
+  readonly requestId: number;
+  readonly minutes: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly allowRevisit?: boolean;
+}
+
+export type ShadeGapRequest = InitRequest | RunRequest | EvaluateRequest | CancelRequest | WitnessRequest;
 
 export interface ReadyResponse {
   readonly type: 'ready';
@@ -82,6 +92,23 @@ export interface DoneResponse {
   readonly durationMs: number;
 }
 
+export interface EvaluateResponse {
+  readonly type: 'evaluate';
+  readonly requestId: number;
+  readonly minutes: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly noCapCount: number;
+  readonly baselineCount: number;
+  readonly totalReachable: number;
+  readonly tooFarCount: number;
+  readonly notCountedCount: number;
+  readonly lostToSunCount: number;
+  readonly reconnectedCount: number;
+  readonly categories: Readonly<Record<string, DestinationCategory>>;
+}
+
 export interface WitnessResponse {
   readonly type: 'witness';
   readonly requestId: number;
@@ -107,6 +134,7 @@ export type ShadeGapResponse =
   | BaselineResponse
   | CanopyResponse
   | DoneResponse
+  | EvaluateResponse
   | WitnessResponse
   | CancelledResponse
   | ErrorResponse;

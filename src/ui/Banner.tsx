@@ -42,7 +42,7 @@ export function Banner({ notice, onRetry, inline = false }: BannerProps) {
       aria-live={isError ? 'assertive' : 'polite'}
       className={[
         positionClass,
-        'items-center justify-between gap-3 rounded-[10px] border border-line border-l-[3px] bg-[#FFFDF9] px-4 py-2.5 text-xs leading-4 text-ink shadow-[0_1px_2px_rgb(28_36_48/0.08)]',
+        'items-center justify-between gap-3 rounded-[2px] border border-hairline border-l-[3px] bg-alabaster px-3.5 py-2 text-[12px] leading-4 text-ink',
         accentClass(notice),
       ].join(' ')}
     >

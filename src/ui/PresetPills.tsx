@@ -21,10 +21,10 @@ export function PresetPills({ presets, activeId, onSelect }: PresetPillsProps) {
               aria-pressed={active}
               onClick={() => onSelect(preset.id)}
               className={[
-                'min-h-[44px] cursor-pointer rounded-[6px] border px-2.5 py-2 text-left text-xs leading-4 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-oasis',
+                'min-h-[40px] cursor-pointer rounded-[2px] border px-2.5 py-1.5 text-left text-[12px] leading-4 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-jade-ink max-[899px]:min-h-[44px]',
                 active
-                  ? 'border-oasis bg-oasis/10 text-oasis-ink'
-                  : 'border-line bg-[#FFFDF9] text-ink hover:bg-ground',
+                  ? 'border-jade-ink bg-alabaster text-jade-ink'
+                  : 'border-hairline bg-ground text-ink hover:bg-alabaster',
               ].join(' ')}
             >
               {preset.label}
