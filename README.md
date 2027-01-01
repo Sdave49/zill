@@ -1,21 +1,72 @@
 # Zill
 
-**Zill finds the walk where you spend the least unbroken time in Dubai's sun.**
+**Zill measures how much of a Dubai district stays walkable from the Metro when unbroken direct sun is capped—and which three short canopies win the most buildings back.**
 
-Live app: **<https://zill-mocha.vercel.app>**
+Live app: **<https://zill-mocha.vercel.app>**  
+Repository: **<https://github.com/Sdave49/zill>**
 
-Browser-only walking router for **Dubai Marina** and **Downtown Dubai**. No backend, no API keys,
-no accounts, and no runtime calls to routing or Overpass services.
+Browser-only walking analysis and routing app for **Dubai Marina** and **Downtown Dubai**. There is
+**no backend, no runtime API keys**, and no accounts. Zill fetches **OpenFreeMap Positron** vector
+tiles (plus optional **Esri World Imagery** when toggled to Satellite) and falls back cleanly to a
+warm alabaster `#F7F5F0` offline canvas while all shadows, Shade Gap runs, and routes continue to
+compute locally in the browser.
+
+## Headline feature: Shade Gap
+
+On **July 15 at 13:00** (sun altitude `81.3°`, azimuth `247.7°`), within an **810 m (10-minute)**
+walk from Metro station centre points at `1.35 m/s` and a **180 s (3-minute)** cap on unbroken
+direct sun (`allowRevisit: false`, `minCanopyM = 20 m`, `maxCanopyM = 60 m`):
+
+| District | Within 10 min (by distance) | Under 3-min unbroken sun | After 3 canopies | Gain | Total canopy length | Buildings per 100 m (engine) |
+|---|---:|---:|---:|---:|---:|---|
+| **Dubai Marina** (`507` snapped / `544` not counted) | **136** | **70** | **94** | **+24** | **94.8 m** (`20.5 + 37.5 + 36.8 m`) | **25.3** cumulative (`24 / 94.8 × 100`); canopy #1 alone: **58.5** (shown rounded as `59` in ledger row 1) |
+| **Downtown Dubai** (`492` snapped / `548` not counted) | **73** | **55** | **68** | **+13** | **89.6 m** (`21.4 + 30.1 + 38.1 m`) | **14.5** cumulative (`13 / 89.6 × 100`); canopy #1 alone: **37.4** |
+
+- **Chosen Marina 13:00 edges:** `#5938` (`20.5 m`, `+12` → `82`), `#1877` (`37.5 m`, `+6` → `88`),
+  `#6496` (`36.8 m`, `+6` → `94`). Further options (`#4` `#7281` `39.3 m` `+6`, `#5` `#1876`
+  `33.9 m` `+6`) render at lower opacity.
+- **Play Day fixed-canopy check (`17:30` golden hour):** Holding Marina's three `13:00` canopies
+  fixed as sun angles shift to `17:30` still wins back **6** buildings (**136 / 125 / 131**).
+- **Downtown `08:00` hours effect:** Reach drops to **13** (`13 / 13 / 13`, `+0`) because `2,715`
+  Metro Link `indoor-ac` edges carry assumed **`10:00–23:00`** opening hours. Removing those hours
+  in a counterfactual diagnostic restores `73 / 72 / 73` (`+1`, `24.8 m`); see
+  [docs/SHADE_GAP_DIAGNOSTICS.md](docs/SHADE_GAP_DIAGNOSTICS.md).
+- **Building witness view:** Click any extruded building to inspect its shortest `before` walk
+  (dashed terracotta) against its canopy-enabled `after` walk (solid jade), computed on demand in
+  the Web Worker.
+
+## Route tab highlights
+
+Switch to the **Route** tab to compare shortest-distance vs. shade- and AC-aware walks across
+8 presets (4 per district), custom click-to-place and draggable **A / B** pins, three modes
+(`Commuter`, `Rider on foot`, `Heat-sensitive`), indoor opening hours, cooling-hub lookup, and the
+**Map / Satellite** toggle:
+
+- **Downtown `d2` (Metro to the Boulevard, `July 15`, `16:00`):** `42 s` longer walk (`1,838 m` →
+  `1,894 m`), **`71%` less estimated direct sun** (`2 min 57 s` → `52 s`), longest stretch
+  `2 min 16 s` → `31 s`. Note that **`Commuter` also hits a `31 s` longest stretch** (`1,864 m`,
+  `72 s` total sun), so `d2` demonstrates shade routing rather than a cap-only improvement.
+- **Downtown `d4` (Opera to Dubai Mall, `July 15`, `12:25`):** `Commuter` and `Rider on foot` both
+  leave a **`518 s`** (`8 min 38 s`) unbroken stretch in direct sun (`1,040 m`). **Heat-sensitive**
+  cuts the longest stretch to **`283 s`** (`4 min 43 s`, cap `300 s`) by walking `1,410 m`, raising
+  estimated total direct sun from `518 s` → `648 s` (**`+25%` more direct sun**).
+- **Dubai Marina `m4` (`July 15`, `16:00`):** Longest unbroken stretch is **`185 s`** in shortest
+  and `Commuter` (`1,240 m` / `1,285 m`), **`132 s`** in `Rider on foot` (`1,351 m`), and **`65 s`**
+  in **Heat-sensitive** (`1,895 m`, cap `90 s`), raising estimated total direct sun from
+  `437 s` → `467 s` (**`+7%` more direct sun**).
+- **Rider mode:** Reveals delivery-rider-only RTA cooling rest areas (including the temporary DMCC
+  Metro listing for summer 2026) alongside public cooling hubs.
+- **Controls:** Live time slider (`06:30`–`18:30`, `5`-min steps), `July 15` / `December 29`
+  evaluated strictly in Dubai time (`UTC+4`) via `dubaiDate()`, `Play day` playback, `Orbit`
+  (`2.5°/s`, `o` hotkey in hidden-chrome view), `h` chrome toggle, and **Map** (OpenFreeMap
+  Positron) / **Satellite** (Esri World Imagery) switch.
 
 ## Why Zill exists
 
-Summer walking in Dubai exposes Metro riders, pedestrians, and delivery riders walking the last
-stretch from a parked bike to a doorway to intense direct sun. Public policy and infrastructure
-reflect the scale of that risk:
-
-- The UAE bans outdoor work in direct sun from **12:30 to 15:00** between **15 June and
-  15 September**, and Dubai's RTA listed **23 temporary rider rest areas** at bus and metro
-  stations for summer 2026 (including DMCC Metro):
+- The UAE Ministry of Human Resources and Emiratisation (MoHRE) bans outdoor work in direct sun from
+  **12:30 to 15:00** between **15 June and 15 September**.
+- Separately, Dubai's RTA listed **23 temporary rider rest areas** at bus and metro stations for
+  summer 2026 (including DMCC Metro):
   <https://www.rta.ae/wps/portal/rta/ae/home/news-and-media/all-news/NewsDetails/23-temporary-rest-areas-to-protect-delivery-riders-from-heat-stress>
 - Dubai's RTA also maintains about **40 permanent air-conditioned rest areas** for delivery bike
   riders:
@@ -23,160 +74,131 @@ reflect the scale of that risk:
 - Prior academic research has studied shaded walking paths around Dubai Metro stations:
   <https://www.sciencedirect.com/science/article/pii/S0198971525000900>
 
-Zill makes those trade-offs visible on real street geometry and building shadows—framing every
-result as an **estimated direct sun** reduction, never a temperature reduction or safety guarantee.
-
-## What Zill does
-
-### Headline feature: the Sun-Streak Cap
-
-Total shade time alone can still leave someone walking across a long, exposed plaza. In
-**Heat-sensitive** mode, Zill tries to cap every **unbroken stretch in direct sun**—attempting
-**90 s**, then **180 s**, then **300 s**, then uncapped—within **1.6×** the shortest walking
-distance. The comparison card reports **Longest stretch in sun** alongside total walking time,
-distance, and estimated direct sun:
-
-- **Downtown `d4` (Opera to Dubai Mall, July 15, 12:25):** `Commuter` and `Rider on foot` both leave
-  a **`518 s`** longest stretch in direct sun; **Heat-sensitive** reduces the longest stretch to
-  **`283 s`** by walking **`1,040 m` → `1,410 m`**, raising estimated total direct sun from
-  **`518 s` → `648 s`** (**`25% more`** direct sun).
-- **Dubai Marina `m4` (July 15, 16:00):** Longest stretch is **`185 s`** on the shortest walk,
-  **`185 s`** in `Commuter`, **`132 s`** in `Rider on foot`, and **`65 s`** in **Heat-sensitive**;
-  distance grows **`1,240 m` → `1,895 m`** and estimated total direct sun rises from
-  **`437 s` → `467 s`** (**`7% more`** direct sun).
-- **Shade-routing example — Downtown `d2` (Metro to the Boulevard, July 15, 16:00):** `42 s longer
-  walk`, `71% less direct sun` (`2 min 57 s` → `52 s`), longest unbroken stretch drops from
-  `2 min 16 s` → **`31 s`**. `Commuter` also reaches a **`31 s`** longest stretch on `d2`, so `d2`
-  demonstrates shade routing rather than a difference introduced by the cap.
-
-### Key capabilities
-
-- **Two districts:** Dubai Marina and Downtown Dubai (`public/data/marina.json`, `downtown.json`).
-- **Fixed reference dates:** `July 15` (default, `16:00`) and `December 29`, evaluated strictly in
-  Dubai time (`UTC+4`, no DST) via `dubaiDate()` so results stay identical from any viewer timezone.
-- **Live time slider (`06:30`–`18:30`, 5-minute steps):** Real 3D extruded buildings, projected
-  ground shadows, sun-synced directional lighting and sky, an explicit night state when the sun is
-  down, and an overhead-sun notice in summer midday (`11:30`–`13:30`).
-- **Three routing modes:** `Commuter`, `Rider on foot` (reveals riders-only RTA rest areas), and
-  `Heat-sensitive` (applies the sun-streak cap).
-- **Indoor opening hours:** Air-conditioned links (including Dubai Mall Metro Link, `10:00`–`23:00`)
-  close outside opening hours.
-- **Four presets per district + custom pins:** Click anywhere on the map to place A and B, or drag
-  pins; `Find a cooling hub` routes to the nearest open eligible hub.
-- **Collapsible full-canvas view + basemap toggle:** Collapse desktop panels via corner buttons or
-  the **`h`** key; toggle between **Map** (OpenFreeMap Positron) and **Satellite** (Esri World
-  Imagery).
-- **Resilient fallbacks:** Blocked vector tiles fall back cleanly to a warm-paper style while
-  routing and shadows keep working; blocked Esri tiles revert to `Map` without false errors; failed
-  dataset fetches display a working **Try again** action.
+Zill frames every metric as **estimated direct sun** only—never air temperature, heat-stress safety,
+or emissions claims.
 
 ## Screenshots
 
-### Desktop — Downtown `d2` (`July 15`, `16:00`, Heat-sensitive)
+### Shade Gap — Dubai Marina (`July 15`, `13:00`, 3 canopies)
 
-![Desktop view of Zill showing Downtown Dubai d2 in Heat-sensitive mode at 16:00 on July 15](docs/screenshots/desktop-downtown-d2.png)
+![Shade Gap view in Dubai Marina at 13:00 on July 15 showing 136 by distance, 70 under 3-minute sun, 94 with 3 canopies](docs/screenshots/step2/02-shadegap-canopies.png)
 
-### Desktop — Collapsed golden-hour view (`July 15`, `17:30`, pressed `h`)
+### Play Day — Golden hour (`July 15`, `17:30`, chrome hidden)
 
-![Full-canvas collapsed view at golden hour 17:30 on July 15 showing long diagonal shadows](docs/screenshots/desktop-collapsed-golden-hour.png)
+![Full-canvas golden hour view in Dubai Marina at 17:30 with long diagonal shadows](docs/screenshots/step2/04-playday-golden.png)
 
-### Mobile (`390×844`) — Downtown `d2`
+### Route tab — Downtown `d2` (`July 15`, `16:00`, Heat-sensitive)
 
-![Mobile 390x844 view of Zill with bottom sheet collapsed](docs/screenshots/mobile-downtown-d2.png)
+![Route tab showing Downtown Dubai d2 in Heat-sensitive mode at 16:00 on July 15](docs/screenshots/step2/05-route.png)
+
+### Mobile (`390×844`) — Shade Gap collapsed
+
+![Mobile 390x844 view of Shade Gap with bottom sheet collapsed](docs/screenshots/step2/08-mobile-collapsed.png)
 
 ## Run locally (PowerShell)
 
-Requires **Node 22.12+** (tested on Node 24.12.0).
+Requires **Node 22.12+** (tested on Node 24.12.0). Run commands individually in PowerShell 5.1:
 
 ```powershell
 npm ci
 npm run dev
 ```
 
-Verification and data/audit commands (run individually in PowerShell 5.1):
+Verification, audit, and build commands:
 
 ```powershell
-npm run typecheck
-npm run guardrails
-npm test
-npm run build
+npm run verify
 npm run audit
 npm run fieldcheck
+npm run shadegap
 npm run preview
 ```
 
-## Architecture and math
+Latest verification on `feat/shade-gap`:
 
-Everything executes deterministically inside the browser on pre-built OpenStreetMap extracts:
+- **Tests:** **`78/78` passed** across **`15` test files** (`npm run verify`, `8.04 s` Vitest run;
+  6,400-node grid search `132.78 ms`, limit `150 ms`).
+- **Combined production JS:** **`1,420,278 B`** (limit `1,600,000 B`):
+  - `dist/assets/index-C_6O7Erp.js`: `1,394,044 B` (`379.91 kB` gzip)
+  - `dist/assets/shadeGap.worker-DPo95D4J.js`: `26,234 B`
+- **Field check:** `4/8` (`50.0%`), matching `docs/FIELD_CHECK.md`.
+
+## Architecture and data
 
 | Layer | Path | Notes |
 |---|---|---|
-| Frozen contracts | `src/types/geo.ts` | Shared interfaces and units (metres, seconds, degrees) |
-| Pure shadow & routing engine | `src/engine/` | Zero React/DOM/MapLibre/fetch imports; `suncalc` 2.1.4 + `rbush` 4.0.1 |
-| Static datasets | `public/data/` | Built offline by `scripts/extract-osm.mjs` |
-| Map & sky rendering | `src/map/` | MapLibre GL JS 5.24.1, 3D extrusions, shadow fill, basemap & fallbacks |
+| Frozen contracts | `src/types/geo.ts` | Shared types and units (metres, seconds, degrees) |
+| Pure engine | `src/engine/` | Sun, shadows, exposure cache, A* router, Shade Gap reach & optimizer; zero React/DOM/MapLibre/fetch |
+| Web Worker | `src/workers/` | Offloads Shade Gap reach, streaming greedy canopy placement, fixed-canopy `evaluate`, and witness lookup |
+| Static datasets | `public/data/` | Pre-built offline by `scripts/extract-osm.mjs` |
+| Map & look | `src/map/` | MapLibre GL JS 5.24.1, Positron paint overrides, procedural facade textures + solid roof caps, contact-AO collars, louvered canopies, sky/grain/vignette, fallbacks |
 | Presentational UI | `src/ui/` | React 19.2.9 + Tailwind CSS 4.3.5 (`@theme` tokens in `src/index.css`) |
-| State & throttling | `src/state/`, `src/hooks/` | Reducer, dataset loader with retry, `33 ms` shadow / `150 ms` route throttles |
+| State & hooks | `src/state/`, `src/hooks/` | Reducer, dataset loader with retry, debounced worker client, Play Day loop, `33 ms` shadow / `150 ms` route throttles |
 
 Core formulas (see [docs/SPEC.md](docs/SPEC.md) §5):
 
-- **Sun position:** `suncalc` 2.1.4 (returns degrees; azimuth clockwise from north).
+- **Sun position:** `suncalc` 2.1.4 (returns degrees, azimuth clockwise from north).
 - **Local tangent plane:** `x = (lng - lng0) · 111319.49 · cos(lat0)`, `y = (lat - lat0) · 111319.49`.
 - **Shadow projection:** `L = min(h / tan(max(alt, 5°)), 500)`, `dx = -sin(az) · L`, `dy = -cos(az) · L`.
 - **Edge sampling:** `n = max(1, ceil(lengthM / 6))` midpoints; `covered` and `indoor-ac` edges are never sunny.
-- **Cost and heuristic:** `irradiance = isDay ? heatScale · (0.35 + 0.65 · sin alt) : 0`, `cost = len · (1 + sunPenalty · irradiance · sunFraction) · acMult · hubMult`, admissible heuristic scaled by `acMult · hubMult` and `0.999` safety slack.
-- **Walking speed:** `1.35 m/s`; snap limit `150 m`; near-hub bonus radius `40 m`; max detour `1.6×` shortest physical distance.
+- **Walking speed & limits:** `1.35 m/s`, `150 m` snap limit, `810 m` (10-min) Shade Gap radius, `1.6×` max route detour.
 
-Pre-built dataset summary (extracted `2026-12-27`):
+Pre-built dataset sizes (`public/data/`, extracted `2026-12-27`):
 
 | File | Size | Buildings | Default `14 m` height share | Nodes | Edges | Cover breakdown |
 |---|---:|---:|---:|---:|---:|---|
-| `public/data/marina.json` | 1,426,731 B | 1,051 | 62.23% (654) | 9,891 | 10,449 | `open` 10,414 · `covered` 35 |
-| `public/data/downtown.json` | 1,497,615 B | 1,040 | 53.46% (556) | 9,144 | 9,798 | `open` 6,822 · `indoor-ac` 2,722 · `covered` 254 |
-| `public/data/hubs.json` | 2,713 B | — | — | — | — | 8 verified cooling hubs |
+| `public/data/marina.json` | `1,426,731 B` | `1,051` | `62.23%` (`654`) | `9,891` | `10,449` | `open` 10,414 · `covered` 35 |
+| `public/data/downtown.json` | `1,497,615 B` | `1,040` | `53.46%` (`556`) | `9,144` | `9,798` | `open` 6,822 · `indoor-ac` 2,722 · `covered` 254 |
+| `public/data/hubs.json` | `2,713 B` | — | — | — | — | `8` verified cooling hubs |
 
 ## Honest limits
 
-- **Unmodelled obstructions:** Trees, shade sails, awnings, skybridges, scaffolding, clouds, and
-  active construction are not represented.
-- **Not a thermal comfort model:** Zill estimates direct solar exposure only—it does not model air
-  temperature, humidity, radiant heat from pavement, wind, or medical heat risk.
-- **Default building heights:** `62.23%` of Marina footprints and `53.46%` of Downtown footprints
-  use a `14 m` fallback height because OpenStreetMap lacks a `height` or `building:levels` tag
-  (three Downtown landmarks carry sourced overrides: Burj Khalifa `828 m` and two adjacent towers
-  at `260 m` and `134 m`).
-- **Fixed `500 m` shadow cap:** At very low winter sun angles, tall towers beyond `500 m` cast
-  longer shadows than `SHADOW_CAP_M` allows (directly observed in the open-imagery check).
-- **Indoor opening hours:** Partly assumed and subject to change. The temporary DMCC Metro rider
-  rest area reflects RTA's summer 2026 listing; its 2027 status is unconfirmed.
-- **Open street-level shadow check (`4/8`, `50.0%`):** Tested against 8 public EXIF-timestamped
-  Wikimedia Commons photos (Downtown `3/4`, Marina `1/4`) with all misses kept and diagnosed in
-  [docs/FIELD_CHECK.md](docs/FIELD_CHECK.md). **6 of 8 photos show shade**, so always guessing
-  `"shade"` would score **`6/8`**, above Zill's **`4/8`** — this check does not validate accuracy.
-  A local test with `SHADOW_CAP_M = 2000` flipped only the Marina Mall miss (`5/8`); the shipped cap
-  remains `500` and the reported result remains `4/8`.
+- **Buildings, not people:** Reach counts OSM building footprints whose centroids snap within `60 m`
+  of the walkway graph (`507` counted / `544` not counted in Marina; `492` counted / `548` not
+  counted in Downtown). It does not weight by footfall, floors, or occupancy.
+- **Station centre points, not surveyed entrances:** Metro origins snap from `hubs.json` centre
+  points to the nearest graph node (`15.4 m` at DMCC Metro, `18.9 m` at Sobha Realty Metro).
+- **Greedy whole-edge `20–60 m` optimizer:** Evaluates one open `20–60 m` edge at a time by
+  `gain / lengthM` (prevents `1–5 m` micro-segment gaming). It performs no utility, setback, or land
+  ownership checks, assumes the full edge is shaded at all hours, and renders schematic `4 m`
+  louvered pavilions rather than modelling canopy shadows from 3D geometry.
+- **Conservative no-revisit heuristic:** With `allowRevisit: false`, combining parent-chain loop
+  prevention with single-scalar `bestStreak[node]` dominance can miss valid walks that double back
+  to reset exposure. Reference `allowRevisit: true` runs yield **`136 / 76 / 103`** (`+27`,
+  `84.9 m` total, `31.8` per 100 m) in Marina and **`73 / 56 / 69`** (`+13`, `89.6 m`) in Downtown.
+- **Sensitivity sweep (`docs/SHADE_GAP_DIAGNOSTICS.md`):** Across tested building-height
+  assumptions, three canopies add **`24 to 59`** buildings in Marina (`0.5×`–`1.5×` default heights
+  kept **`+24`** with identical 3 edges; removing default-height buildings shifted baseline `70 → 29`
+  and gain to **`+59`**). Downtown ranged from **`+13` to `+19`**. Changing time of day or sun limit
+  (`90 s` / `300 s`) replaced all 3 chosen edges in both districts (`0/3` overlap). `SHADOW_CAP_M`
+  `500` vs `2000` gave identical results across every height variant at `13:00`.
+- **Field check (`4/8`, `50.0%`):** Evaluated against 8 EXIF-timestamped Wikimedia Commons photos
+  (Downtown `3/4`, Marina `1/4`), documented with all 4 misses in
+  [docs/FIELD_CHECK.md](docs/FIELD_CHECK.md). Because **6 of 8 photos show shade**, always guessing
+  `"shade"` scores **`6/8`**, above Zill's **`4/8`**—treat this as a failure-mode diagnostic, not
+  validation. A local `SHADOW_CAP_M = 2000` test flipped only the Marina Mall miss (`5/8`); the
+  shipped cap stays **`500 m`**.
+- **Direct sun only:** Zill omits trees, awnings, skybridges, clouds, air temperature, humidity,
+  heatstroke risk, CO2 savings, and mode-shift claims. Indoor opening hours are partly assumed; the
+  temporary DMCC Metro rider rest area listing covers summer 2026 only.
 
 ## Prior work
 
-Shade-aware walking routing for Dubai is **not new**, and Zill does **not** claim to be the first.
-Prior efforts identified during specification review ([docs/SPEC.md](docs/SPEC.md) §1) include:
-
-- **AirPath** (app)
-- **walkintheshade.com**
-- A public **CoolWalk** repository covering Downtown Dubai and Dubai Marina
-- **Dill**, a UAE hackathon project
-- A 2025 journal study on shaded paths around Dubai Metro stations
-  (<https://www.sciencedirect.com/science/article/pii/S0198971525000900>)
-
-Zill focuses specifically on the **browser-only Sun-Streak Cap**, **indoor opening hours**,
-**delivery-rider hub access filtering**, and **open, reproducible validation**.
+Shade-aware walking tools for Dubai already exist. Prior efforts reviewed in
+[docs/SPEC.md](docs/SPEC.md) §1 include **AirPath**, **walkintheshade.com**, a public **CoolWalk**
+repository covering Downtown Dubai and Dubai Marina, **Dill** (a UAE hackathon project), and a 2025
+journal study on shaded paths around Dubai Metro stations
+(<https://www.sciencedirect.com/science/article/pii/S0198971525000900>). Zill concentrates on
+browser-only Shade Gap reach, the sun-streak cap, indoor opening hours, rider hub filtering, and
+reproducible diagnostics.
 
 ## Project docs
 
 - [docs/SPEC.md](docs/SPEC.md) — Frozen specification and data contracts
+- [docs/SHADE_GAP_DIAGNOSTICS.md](docs/SHADE_GAP_DIAGNOSTICS.md) — Hours counterfactual, 90 s station inspection, and sensitivity sweep
 - [docs/FIELD_CHECK.md](docs/FIELD_CHECK.md) — Open street-level imagery shadow check (`4/8`, misses diagnosed)
 - [docs/AI_USE.md](docs/AI_USE.md) — AI tool and owner contribution disclosure
-- [docs/DEMO.md](docs/DEMO.md) — 2:30 demo script with measured numbers
+- [docs/DEMO.md](docs/DEMO.md) — 2:30 demo script with exact engine numbers
 - [HANDOVER.md](HANDOVER.md) — Phase-by-phase build and verification log
 
 ## Licences and attribution
@@ -184,5 +206,5 @@ Zill focuses specifically on the **browser-only Sun-Streak Cap**, **indoor openi
 - Application source code: **MIT Licence** ([LICENSE](LICENSE))
 - `public/data/*.json` walking graphs, building footprints, and OSM-derived hub entries:
   **© OpenStreetMap contributors**, **ODbL 1.0 / DbCL 1.0** ([LICENSE-DATA.md](LICENSE-DATA.md))
-- Vector tiles: **OpenFreeMap © OpenMapTiles**, data from **OpenStreetMap**
+- Vector tiles: **OpenFreeMap Positron © OpenMapTiles**, data from **OpenStreetMap**
 - Optional satellite basemap: **© Esri, Maxar, Earthstar Geographics**

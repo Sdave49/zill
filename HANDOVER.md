@@ -2,6 +2,32 @@
 
 Phase records, newest first.
 
+## Shade Gap Step 3: Verification, step2 re-capture, and submission docs (2027-01-02)
+- Base kept: `a32ce92` (Step 2.5 on `feat/shade-gap`, confirmed by owner — no source/shader/geometry edits; `src/` and `public/data/` unchanged)
+- Branch: `feat/shade-gap` (not merged or pushed to `master`)
+- typecheck / guardrails / build: pass / pass / pass (built in 3.46 s)
+- Bundle JS: `index-C_6O7Erp.js` 1,394,044 B + `shadeGap.worker-DPo95D4J.js` 26,234 B = 1,420,278 B (limit 1,600,000 B; 179,722 B remaining)
+- Tests: 78/78 in 15 files (`npm run verify` exit 0, Vitest duration 8.04 s; `npm run audit` exit 0, 6 expected `no-path` rows on `d1`/`d2` summer 09:00; `npm run fieldcheck` exit 0, 4/8 = 50.0% unchanged)
+- Data: marina 1,426,731 B (1,051 buildings, 9,891 nodes, 10,449 edges, 62.23% default heights)
+        downtown 1,497,615 B (1,040 buildings, 9,144 nodes, 9,798 edges, 53.46% default heights)
+        hubs 2,713 B (8/8 verified hubs) — all unchanged
+- Engine timing: 6,400-node grid search 132.78 ms in `npm run verify` (limit 150 ms)
+- Definition of Done:
+  - Exact engine cross-check via Vite SSR runner: Marina 13:00 `allowRevisit: false` `136 / 70 / 94` (+24, `20.5 + 37.5 + 36.8 = 94.8 m`, canopy #1 `58.54` / rounded `59` per 100 m, cumulative 3-canopy `25.32` per 100 m; further `#4 +6 39.3 m`, `#5 +6 33.9 m`); `allowRevisit: true` `136 / 76 / 103` (+27, `84.9 m`, `31.80` per 100 m); Marina 17:30 fixed canopies `136 / 125 / 131` (+6); Downtown 13:00 `allowRevisit: false` `73 / 55 / 68` (+13, `21.4 + 30.1 + 38.1 = 89.6 m`, canopy #1 `37.38`, cumulative `14.51` per 100 m): pass
+  - Step 2.5 visual/rounding items already present at `a32ce92` kept intact as confirmed by owner (1-decimal canopy rounding on desktop ledger & mobile sheet, witness camera framing, `#F6F1E6` first-paint ground plane + `#F7F5F0` offline fallback, `computeRenderLook` warm-key/cool-fill lighting, contact-AO `line` collars, inline SVG `feTurbulence` grain `0.025` + vignette, `facadeTextures.ts` + roof caps, `Orbit` toggle): pass
+  - `README.md` rewritten around Shade Gap (OpenFreeMap Positron, offline `#F7F5F0` fallback, `d2`/`d4`/`m4` highlights, honest limits incl. 24–59 sweep, `allowRevisit` reference, 4/8 vs 6/8 field check, live/repo URLs, exact sizes/bytes, `docs/screenshots/step2/` embeds; zero "first"/"novel"): pass
+  - `docs/DEMO.md` rewritten with setup checklist + 2:30 script (285 spoken words via whitespace split / 298 regex words, ~114–119 wpm; midday ban attributed to MoHRE in notes, never RTA): pass
+  - `docs/AI_USE.md` updated with Steps 1–3, Claude catching the double-back revisit bug (`136/76/103` -> `136/70/94`), and unchanged Wikimedia photo-labelling disclosure: pass
+  - Re-captured & inspected all 9 screenshots in `docs/screenshots/step2/` (`01`–`09`, Chromium 1440x900 & 390x844, 0 console errors, 0 page errors): Shade Gap `blur=3`, `84.75%` uncovered, ledger `228 px / 260 px` (`0 px` overflow); Route `blur=2`, `comp` `437 px` (`0 px` overflow); Satellite `84` Esri requests + attribution toggle & Map restore (`esriGone=True`); Route pin B live drag recalculation (`42 s / 71%` -> `1 s / 18%`); keyboard Tab sweep clean (no focus trap); `Escape` closed witness; `#F7F5F0` blocked-tile fallback banner verified; mobile collapsed `blur=2` `72.32%` open & expanded 1-decimal lengths verified: pass
+  - Frozen files (`docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/`, `public/data/`, `src/engine/`, `docs/FIELD_CHECK.md`, existing tests) untouched; zero new dependencies: pass
+- Deviations from prompt:
+  - Branch `feat/shade-gap` was already at `a32ce92` (Step 2.5 pushed to `origin/feat/shade-gap`), two commits ahead of `1fed04b`; owner explicitly confirmed keeping Step 2.5 (`facadeTextures.ts`, roof caps, louvered canopies, `Orbit`) as-is (combined JS `1,420,278 B` vs `1,405,928 B` at `1fed04b`) and re-capturing `01`–`09` into `docs/screenshots/step2/`.
+  - `01-shadegap-baseline.png` captured while warm-cache worker was already finishing canopy flip (`136 / 70 / 94 Updating`, before `with 3 canopies` and `Further options` appeared); README embeds `02`, `04`, `05`, `08`.
+- Needs the owner:
+  - Physical phone testing was not performed (mobile checked in Chromium 390x844 viewport only).
+  - Ready for PR / hackathon submission review on `feat/shade-gap` (do not merge to `master` until approved).
+- Next: Owner review / PR decision for `feat/shade-gap`.
+
 ## Shade Gap Step 2.5: Cinematic architectural look pass and bug fixes (2026-12-28)
 - Commit: 4d1274c "feat(visual): add facade textures, grounding AO, filmic lighting and bug fixes"
 - Branch: feat/shade-gap (not merged or pushed to master)
