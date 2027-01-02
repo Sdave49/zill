@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { SeasonId } from '../types/geo';
 import { formatClock } from '../engine/time';
 import { COPY } from './copy';
@@ -44,6 +45,8 @@ export interface ShadeGapLedgerProps {
   readonly fixedChosenAtMinutes: number | null;
   readonly witness: LedgerWitness | null;
   readonly onRetry: () => void;
+  readonly controls?: ReactNode;
+  readonly onBlock?: (edgeIndex: number) => void;
   readonly onCloseWitness: () => void;
 }
 
@@ -70,6 +73,8 @@ export function ShadeGapLedger({
   fixedChosenAtMinutes,
   witness,
   onRetry,
+  controls,
+  onBlock,
   onCloseWitness,
 }: ShadeGapLedgerProps) {
   const isUpdating = status === 'initializing' || status === 'updating';
@@ -209,6 +214,8 @@ export function ShadeGapLedger({
             </p>
           ) : null}
 
+          {controls}
+
           {isUpdating ? (
             <p className="border-b border-hairline py-2 text-[12px] leading-4 text-muted">
               {COPY.shadeGap.updating}
@@ -218,7 +225,7 @@ export function ShadeGapLedger({
               {primaryCanopies.map((c, idx) => (
                 <li
                   key={c.edgeIndex}
-                  className="grid grid-cols-[14px_38px_54px_1fr] items-baseline gap-1 border-b border-hairline/70 py-[2px] text-[12px] leading-[16px] last:border-b-0"
+                  className="grid grid-cols-[14px_38px_54px_1fr_16px] items-baseline gap-1 border-b border-hairline/70 py-[2px] text-[12px] leading-[16px] last:border-b-0"
                 >
                   <span className="font-mono text-muted tabular-nums">{idx + 1}</span>
                   <span className="font-mono font-medium text-amber-ink tabular-nums">+{c.gain}</span>
@@ -243,6 +250,8 @@ export function ShadeGapLedger({
                   ) : (
                     <span />
                   )}
+                  <button type="button" title="Block" aria-label={`Block corridor ${idx + 1}`} onClick={() => onBlock?.(c.edgeIndex)}
+                    className="cursor-pointer text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-jade-ink">×</button>
                 </li>
               ))}
             </ol>
@@ -258,7 +267,7 @@ export function ShadeGapLedger({
               <span className="flex items-center gap-2">
                 {furtherOptions.map((c, idx) => (
                   <span key={c.edgeIndex} className="whitespace-nowrap">
-                    <span className="font-mono text-ink/70 tabular-nums">#{idx + 4}</span>{' '}
+                    <span className="font-mono text-ink/70 tabular-nums">#{canopyCount + idx + 1}</span>{' '}
                     <span className="font-mono text-amber-ink/85 tabular-nums">+{c.gain}</span>{' '}
                     <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span> m
                   </span>

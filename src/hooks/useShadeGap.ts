@@ -60,8 +60,8 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function cacheKey(zone: ZoneId, season: SeasonId, minutes: number, capSec: ShadeGapCapSec): string {
-  return `${zone}|${season}|${minutes}|${capSec}`;
+function cacheKey(zone: ZoneId, season: SeasonId, minutes: number, capSec: ShadeGapCapSec, excluded: readonly number[] = []): string {
+  return `${zone}|${season}|${minutes}|${capSec}|${excluded.join(',')}`;
 }
 
 function snapshotKey(
@@ -76,6 +76,8 @@ function snapshotKey(
 
 export interface UseShadeGapParams {
   readonly active: boolean;
+  readonly budget: number;
+  readonly excluded: readonly number[];
   readonly zone: ZoneId;
   readonly season: SeasonId;
   readonly minutes: number;
@@ -87,6 +89,7 @@ export interface UseShadeGapParams {
 
 export interface UseShadeGapResult {
   readonly status: ShadeGapStatus;
+  readonly delta: number | null;
   readonly errorMessage: string | null;
   readonly counts: ShadeGapCounts | null;
   readonly categories: Readonly<Record<string, DestinationCategory>> | null;
@@ -108,6 +111,8 @@ export interface UseShadeGapResult {
 
 export function useShadeGap({
   active,
+  budget,
+  excluded,
   zone,
   season,
   minutes,
@@ -165,6 +170,7 @@ export function useShadeGap({
   const countsRef = useRef<ShadeGapCounts | null>(null);
 
   const paramsRef = useRef({
+    excluded,
     active,
     zone,
     season,
@@ -175,6 +181,7 @@ export function useShadeGap({
     fixedEdgeIndices,
   });
   paramsRef.current = {
+    excluded,
     active,
     zone,
     season,
@@ -376,7 +383,7 @@ export function useShadeGap({
       const client = clientRef.current;
       if (!client || readyZoneRef.current !== targetZone) return;
 
-      const key = cacheKey(targetZone, targetSeason, targetMinutes, targetCap);
+      const key = cacheKey(targetZone, targetSeason, targetMinutes, targetCap, paramsRef.current.excluded);
       const cached = cacheRef.current.get(key);
       if (cached) {
         applyCachedEntry(cached, key);
@@ -396,6 +403,7 @@ export function useShadeGap({
         minCanopyM: DEFAULT_MIN_CANOPY_M,
         maxCanopies: DEFAULT_MAX_CANOPIES,
         allowRevisit: false,
+        excludedEdgeIndices: paramsRef.current.excluded,
       });
       activeRunReqIdRef.current = reqId;
       runMetaRef.current = {
@@ -621,7 +629,7 @@ export function useShadeGap({
     if (!active || fixedEvalActive) return;
     if (readyZoneRef.current !== zone) return;
 
-    const key = cacheKey(zone, season, minutes, capSec);
+    const key = cacheKey(zone, season, minutes, capSec, excluded);
     const cached = cacheRef.current.get(key);
     if (cached) {
       if (lastDisplayedKeyRef.current !== key || status === 'idle' || status === 'initializing') {
@@ -645,7 +653,7 @@ export function useShadeGap({
       debounceTimerRef.current = null;
       startWorkerRun(zone, season, minutes, capSec);
     }, DEBOUNCE_MS);
-  }, [active, zone, season, minutes, capSec, fixedEvalActive, cancelAll, clearRunVisuals, applyCachedEntry, startWorkerRun, status]);
+  }, [active, zone, season, minutes, capSec, fixedEvalActive, cancelAll, clearRunVisuals, applyCachedEntry, startWorkerRun, status, excluded]);
 
   const flushNow = useCallback(() => {
     const p = paramsRef.current;
@@ -740,7 +748,31 @@ export function useShadeGap({
     setRetrySeq((prev) => prev + 1);
   }, []);
 
+  // Slice the computed canopies to the budget, then recolour the map for that slice.
+  useEffect(() => {
+    if (!active || fixedEvalActive || status !== 'ready') return;
+    const entry = cacheRef.current.get(lastDisplayedKeyRef.current ?? '');
+    if (!entry) return;
+    const all = [...entry.primaryCanopies, ...entry.furtherOptions];
+    const slice = all.slice(0, budget);
+    const ids = (list: readonly CanopyChoice[]) => list.map((c) => c.edgeIndex).join(',');
+    const shown = countsRef.current === entry.counts ? entry.primaryCanopies : primaryCanopies;
+    if (ids(slice) === ids(shown)) return;
+    const now = performance.now();
+    setPrimaryCanopies(slice.map((c) => ({ ...c, revealStartedAt: now, instant: true })));
+    setFurtherOptions(all.slice(budget));
+    evaluateFixed(minutes, season, capSec, slice.map((c) => c.edgeIndex), () => {});
+  }, [active, fixedEvalActive, status, budget, primaryCanopies, minutes, season, capSec, evaluateFixed]);
+
+  let delta: number | null = null;
+  const open = cacheRef.current.get(cacheKey(zone, season, minutes, capSec));
+  if (excluded.length > 0 && status === 'ready' && !fixedEvalActive && counts && open) {
+    const best = [...open.primaryCanopies, ...open.furtherOptions].slice(0, budget);
+    delta = counts.withPrimary - (best[best.length - 1]?.totalReachable ?? open.counts.baseline);
+  }
+
   return {
+    delta,
     status,
     errorMessage,
     counts,

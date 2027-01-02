@@ -28,6 +28,7 @@ import { PresetPills } from './ui/PresetPills';
 import { RouteTable } from './ui/RouteTable';
 import { SeasonToggle } from './ui/SeasonToggle';
 import { ShadeGapLedger } from './ui/ShadeGapLedger';
+import { PlanControls } from './ui/PlanControls';
 import { ShadeGapLegend } from './ui/ShadeGapLegend';
 import { TabBar } from './ui/TabBar';
 import { TimeBar, type SunLimitSec } from './ui/TimeBar';
@@ -142,7 +143,13 @@ export default function App() {
     readonly edgeIndices: readonly number[];
   }>({ active: false, edgeIndices: [] });
 
+  const [budget, setBudget] = useState(3);
+  const [blocked, setBlocked] = useState<{ readonly zone: ZoneId; readonly ids: readonly number[] }>({ zone: 'marina', ids: [] });
+  const excluded = useMemo(() => (blocked.zone === state.shadeGap.zone ? blocked.ids : []), [blocked, state.shadeGap.zone]);
+
   const shadeGap = useShadeGap({
+    budget,
+    excluded,
     active: activeTab === 'shadegap',
     zone: state.shadeGap.zone,
     season: state.shadeGap.season,
@@ -423,6 +430,26 @@ export default function App() {
 
   const shownFurtherOptions = playDay.fixedLock ? [] : shadeGap.furtherOptions;
 
+  const handleBlock = (edgeIndex: number) => {
+    playDay.pause(true);
+    setBlocked({ zone: state.shadeGap.zone, ids: [...excluded, edgeIndex] });
+  };
+  const planControls = (
+    <PlanControls
+      budget={budget}
+      blockedCount={excluded.length}
+      delta={shadeGap.delta}
+      onBudget={(n) => {
+        playDay.pause(true);
+        setBudget(n);
+      }}
+      onReset={() => {
+        playDay.pause(true);
+        setBlocked({ zone: state.shadeGap.zone, ids: [] });
+      }}
+    />
+  );
+
   const mobilePeek = useMemo(() => {
     if (activeTab === 'shadegap') {
       const isUpdating = shadeGap.status === 'initializing' || shadeGap.status === 'updating';
@@ -699,6 +726,8 @@ export default function App() {
                   fixedChosenAtMinutes={playDay.fixedLock?.chosenAtMinutes ?? null}
                   witness={shadeGap.witness}
                   onRetry={shadeGap.retry}
+                  controls={planControls}
+                  onBlock={handleBlock}
                   onCloseWitness={handleCloseWitness}
                 />
               ) : (
@@ -821,7 +850,7 @@ export default function App() {
                         {shownPrimaryCanopies.map((c, idx) => (
                           <li
                             key={c.edgeIndex}
-                            className="grid grid-cols-[16px_42px_54px_1fr] items-baseline gap-1 border-b border-hairline/70 py-1.5 text-[12px] leading-4 last:border-b-0"
+                            className="grid grid-cols-[16px_42px_54px_1fr_44px] items-baseline gap-1 border-b border-hairline/70 py-1.5 text-[12px] leading-4 last:border-b-0"
                           >
                             <span className="font-mono text-muted tabular-nums">{idx + 1}</span>
                             <span className="font-mono font-medium text-amber-ink tabular-nums">
@@ -848,18 +877,20 @@ export default function App() {
                             ) : (
                               <span />
                             )}
+                            <button type="button" aria-label={`Block corridor ${idx + 1}`} onClick={() => handleBlock(c.edgeIndex)} className="h-11 w-11 cursor-pointer text-muted">×</button>
                           </li>
                         ))}
                       </ol>
                     ) : null}
 
+                    {planControls}
                     {shownFurtherOptions.length > 0 ? (
                       <div className="flex items-baseline justify-between gap-2 border-t border-hairline pt-2 text-[11px] leading-4 text-muted">
                         <span>{COPY.shadeGap.furtherOptions}</span>
                         <span className="flex items-center gap-2">
                           {shownFurtherOptions.map((c, idx) => (
                             <span key={c.edgeIndex}>
-                              <span className="font-mono text-ink/70 tabular-nums">#{idx + 4}</span>{' '}
+                              <span className="font-mono text-ink/70 tabular-nums">#{shownPrimaryCanopies.length + idx + 1}</span>{' '}
                               <span className="font-mono text-amber-ink tabular-nums">+{c.gain}</span>{' '}
                               <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span> m
                             </span>
