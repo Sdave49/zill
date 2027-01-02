@@ -9,10 +9,18 @@ export interface ShadeGapRunParams {
   readonly minCanopyM: number;
   readonly maxCanopies: number;
   readonly allowRevisit?: boolean;
+  readonly excludedEdgeIndices?: readonly number[];
 }
 
 export interface ShadeGapEvaluateParams {
   readonly minutes: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly allowRevisit?: boolean;
+}
+
+export interface ShadeGapSweepParams {
   readonly season: SeasonId;
   readonly capSec: ShadeGapCapSec;
   readonly edgeIndices: readonly number[];
@@ -25,6 +33,7 @@ export interface ShadeGapClient {
   init: (zone: ZoneId) => number;
   run: (params: ShadeGapRunParams) => number;
   evaluate: (params: ShadeGapEvaluateParams) => number;
+  sweepDay: (params: ShadeGapSweepParams) => number;
   cancel: (requestId: number) => void;
   witness: (buildingId: string) => number;
   onMessage: (listener: ShadeGapListener) => () => void;
@@ -78,6 +87,7 @@ export function createShadeGapClient(): ShadeGapClient {
         minCanopyM: params.minCanopyM,
         maxCanopies: params.maxCanopies,
         allowRevisit: params.allowRevisit,
+        excludedEdgeIndices: params.excludedEdgeIndices,
       });
       return requestId;
     },
@@ -92,6 +102,11 @@ export function createShadeGapClient(): ShadeGapClient {
         edgeIndices: params.edgeIndices,
         allowRevisit: params.allowRevisit,
       });
+      return requestId;
+    },
+    sweepDay(params: ShadeGapSweepParams): number {
+      const requestId = nextRequestId++;
+      send({ type: 'sweepDay', requestId, ...params });
       return requestId;
     },
     cancel(requestId: number): void {

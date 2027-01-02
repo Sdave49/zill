@@ -1,5 +1,7 @@
 import type { SeasonId, ZoneId } from '../types/geo';
+import type { SweepHour } from '../engine/shadeGap/sweepDay';
 import type {
+  CanopyAlternative,
   CanopyChoice,
   DestinationCategory,
   OptimizeStoppedReason,
@@ -21,6 +23,16 @@ export interface RunRequest {
   readonly capSec: ShadeGapCapSec;
   readonly minCanopyM: number;
   readonly maxCanopies: number;
+  readonly allowRevisit?: boolean;
+  readonly excludedEdgeIndices?: readonly number[];
+}
+
+export interface SweepDayRequest {
+  readonly type: 'sweepDay';
+  readonly requestId: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
   readonly allowRevisit?: boolean;
 }
 
@@ -45,7 +57,13 @@ export interface EvaluateRequest {
   readonly allowRevisit?: boolean;
 }
 
-export type ShadeGapRequest = InitRequest | RunRequest | EvaluateRequest | CancelRequest | WitnessRequest;
+export type ShadeGapRequest =
+  | InitRequest
+  | RunRequest
+  | EvaluateRequest
+  | SweepDayRequest
+  | CancelRequest
+  | WitnessRequest;
 
 export interface ReadyResponse {
   readonly type: 'ready';
@@ -90,6 +108,25 @@ export interface DoneResponse {
   readonly regressedIds: readonly string[];
   readonly regressionEdgeIndex: number | null;
   readonly durationMs: number;
+  readonly topAlternatives: readonly CanopyAlternative[];
+  readonly excludedEdgeIndices: readonly number[];
+}
+
+export interface SweepProgressResponse {
+  readonly type: 'sweepProgress';
+  readonly requestId: number;
+  readonly completed: number;
+  readonly total: number;
+  readonly hour: SweepHour;
+}
+
+export interface SweepDayResponse {
+  readonly type: 'sweepDay';
+  readonly requestId: number;
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly hours: readonly SweepHour[];
 }
 
 export interface EvaluateResponse {
@@ -135,6 +172,8 @@ export type ShadeGapResponse =
   | CanopyResponse
   | DoneResponse
   | EvaluateResponse
+  | SweepProgressResponse
+  | SweepDayResponse
   | WitnessResponse
   | CancelledResponse
   | ErrorResponse;

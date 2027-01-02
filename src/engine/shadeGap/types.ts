@@ -10,6 +10,10 @@ export const DEFAULT_MIN_CANOPY_M = 20;
 export const MAX_CANOPY_M = 60;
 export const DEFAULT_MAX_CANOPIES = 5;
 export const PROGRESS_INTERVAL = 25;
+export const MIN_BUDGET = 1;
+export const MAX_BUDGET = DEFAULT_MAX_CANOPIES;
+export const DEFAULT_BUDGET = 3;
+export const DEFAULT_ALTERNATIVES = 5;
 
 export interface ReachLabel {
   readonly node: number;
@@ -76,6 +80,15 @@ export interface CanopyChoice {
   readonly newlyReconnectedIds: readonly string[];
 }
 
+/** A runner-up corridor, scored on top of the final chosen set. */
+export interface CanopyAlternative {
+  readonly edgeIndex: number;
+  readonly lengthM: number;
+  readonly coordinates: readonly [LngLat, LngLat];
+  readonly potentialGain: number;
+  readonly per100m: number;
+}
+
 export type OptimizeStoppedReason = 'max-canopies' | 'no-gain' | 'regression';
 
 export interface OptimizeProgress {
@@ -85,6 +98,8 @@ export interface OptimizeProgress {
   readonly bestEdgeIndex: number | null;
   readonly bestGain: number;
   readonly chosenCount: number;
+  /** True during the extra runner-up ranking round that follows the last chosen canopy. */
+  readonly ranking?: boolean;
 }
 
 export interface OptimizeResult {
@@ -95,6 +110,8 @@ export interface OptimizeResult {
   readonly stoppedReason: OptimizeStoppedReason;
   readonly regressedIds: readonly string[];
   readonly regressionEdgeIndex: number | null;
+  readonly topAlternatives: readonly CanopyAlternative[];
+  readonly excludedEdgeIndices: readonly number[];
 }
 
 export type OptimizeEvent =
@@ -114,4 +131,8 @@ export interface OptimizeOptions {
   readonly destinations?: readonly Destination[];
   readonly precomputedBaseline?: ReachResult;
   readonly precomputedNoCap?: ReachResult;
+  /** Edges where no canopy may be placed. They stay walkable. */
+  readonly excludedEdgeIndices?: ReadonlySet<number> | readonly number[];
+  /** Runner-ups to report (default 5). 0 skips the ranking round. */
+  readonly alternativeCount?: number;
 }

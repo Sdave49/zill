@@ -9,13 +9,23 @@ import {
   resolveStationSources,
   searchReach,
 } from '../engine/shadeGap/reach';
+import {
+  evaluateCanopySet,
+  SWEEP_MINUTES,
+  sweepDayHours,
+  type SweepHour,
+} from '../engine/shadeGap/sweepDay';
 import type {
   Destination,
-  OptimizeEvent,
-  OptimizeResult,
   ReachResult,
 } from '../engine/shadeGap/types';
-import type { EvaluateRequest, RunRequest, ShadeGapRequest, ShadeGapResponse } from './shadeGap.protocol';
+import type {
+  EvaluateRequest,
+  RunRequest,
+  ShadeGapRequest,
+  ShadeGapResponse,
+  SweepDayRequest,
+} from './shadeGap.protocol';
 
 export interface LoadedZoneData {
   readonly dataset: ZoneDataset;
@@ -80,7 +90,7 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
   let sources: readonly number[] = [];
 
   let activeRunId: number | null = null;
-  let activeGenerator: Generator<OptimizeEvent, OptimizeResult, void> | null = null;
+  let activeGenerator: Generator<unknown, unknown, void> | null = null;
   let cancelScheduled: (() => void) | null = null;
   let activeCanopySet = new Set<number>();
   let snapshot: SnapshotState | null = null;
@@ -214,6 +224,7 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
       destinations,
       precomputedNoCap: noCap,
       precomputedBaseline: baseline,
+      excludedEdgeIndices: req.excludedEdgeIndices,
     });
     activeGenerator = gen;
 
@@ -287,6 +298,8 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
               regressedIds: result.regressedIds,
               regressionEdgeIndex: result.regressionEdgeIndex,
               durationMs: now() - startMs,
+              topAlternatives: result.topAlternatives,
+              excludedEdgeIndices: result.excludedEdgeIndices,
             });
             return;
           }
@@ -320,43 +333,12 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
       return;
     }
 
-    const allowRevisit = req.allowRevisit ?? false;
-    const adjacency = runtime.buildAdjacency(req.season, req.minutes, 'commuter');
-    const fixedCanopies = new Set<number>(req.edgeIndices);
-
-    const noCap = searchReach({
-      adjacency,
+    const evalSnap: SnapshotState = evaluateCanopySet(runtime, {
+      ...req,
       sources,
       destinations,
-      capSec: Infinity,
-      allowRevisit,
     });
-    const baseline = searchReach({
-      adjacency,
-      sources,
-      destinations,
-      capSec: req.capSec,
-      allowRevisit,
-    });
-    const current =
-      fixedCanopies.size > 0
-        ? searchReach({
-            adjacency,
-            sources,
-            destinations,
-            capSec: req.capSec,
-            allowRevisit,
-            canopies: fixedCanopies,
-          })
-        : baseline;
-
-    const evalSnap: SnapshotState = {
-      adjacency,
-      noCap,
-      baseline,
-      current,
-      canopies: fixedCanopies,
-    };
+    const { noCap, baseline, current } = evalSnap;
     snapshot = evalSnap;
     witnessSnapshot = evalSnap;
 
@@ -378,6 +360,67 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
       reconnectedCount: counts.reconnectedCount,
       categories,
     });
+  };
+
+  const handleSweepDay = (req: SweepDayRequest): void => {
+    stopActiveRun(true);
+    if (disposed) return;
+    if (runtime === null) {
+      post({
+        type: 'error',
+        requestId: req.requestId,
+        message: 'Zone is not initialized. Send init before sweepDay.',
+      });
+      return;
+    }
+
+    const runId = req.requestId;
+    const gen = sweepDayHours(runtime, { ...req, sources, destinations });
+    const hours: SweepHour[] = [];
+    activeRunId = runId;
+    activeGenerator = gen;
+
+    // One hour per slice, so a cancel message can land between hours.
+    const runSlice = (): void => {
+      cancelScheduled = null;
+      if (disposed || activeRunId !== runId || activeGenerator !== gen) return;
+      try {
+        const next = gen.next();
+        if (!next.done) {
+          hours.push(next.value);
+          post({
+            type: 'sweepProgress',
+            requestId: runId,
+            completed: hours.length,
+            total: SWEEP_MINUTES.length,
+            hour: next.value,
+          });
+        }
+        if (disposed || activeRunId !== runId || activeGenerator !== gen) return;
+        if (hours.length < SWEEP_MINUTES.length) {
+          cancelScheduled = schedule(runSlice);
+          return;
+        }
+        activeGenerator = null;
+        activeRunId = null;
+        post({
+          type: 'sweepDay',
+          requestId: runId,
+          season: req.season,
+          capSec: req.capSec,
+          edgeIndices: req.edgeIndices,
+          hours,
+        });
+      } catch (err) {
+        if (disposed || activeRunId !== runId) return;
+        activeGenerator = null;
+        activeRunId = null;
+        const message = err instanceof Error ? err.message : 'All-day sweep failed.';
+        post({ type: 'error', requestId: runId, message });
+      }
+    };
+
+    cancelScheduled = schedule(runSlice);
   };
 
   const handleCancel = (requestId: number): void => {
@@ -450,6 +493,9 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
           return;
         case 'evaluate':
           handleEvaluate(message);
+          return;
+        case 'sweepDay':
+          handleSweepDay(message);
           return;
         case 'cancel':
           handleCancel(message.requestId);
