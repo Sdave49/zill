@@ -10,10 +10,11 @@ export interface ShadeGapLegendCounts {
 
 export interface ShadeGapLegendProps {
   readonly counts: ShadeGapLegendCounts | null;
+  readonly blockedCount?: number;
   readonly compact?: boolean;
 }
 
-export function ShadeGapLegend({ counts, compact = false }: ShadeGapLegendProps) {
+export function ShadeGapLegend({ counts, blockedCount = 0, compact = false }: ShadeGapLegendProps) {
   const num = (val: number | undefined): string => (val === undefined ? '—' : String(val));
 
   if (compact) {
@@ -46,6 +47,15 @@ export function ShadeGapLegend({ counts, compact = false }: ShadeGapLegendProps)
           <span>{COPY.shadeGap.categoriesShort.tooFar}</span>
           {counts ? <span className="font-mono text-ink tabular-nums">{counts.tooFar}</span> : null}
         </span>
+        {blockedCount > 0 ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[#516072]">
+            <svg width="12" height="4" viewBox="0 0 12 4" aria-hidden="true">
+              <line x1="0" y1="2" x2="12" y2="2" stroke="#516072" strokeWidth="2" strokeDasharray="3 2" />
+            </svg>
+            <span>{COPY.shadeGap.blockedLegend}</span>
+            <span className="font-mono text-ink tabular-nums">{blockedCount}</span>
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -84,6 +94,15 @@ export function ShadeGapLegend({ counts, compact = false }: ShadeGapLegendProps)
           <span>{COPY.shadeGap.categories.notCounted}</span>
           <span className="font-mono text-ink tabular-nums">{num(counts?.notCounted)}</span>
         </span>
+        {blockedCount > 0 ? (
+          <span className="inline-flex items-center gap-1 whitespace-nowrap text-[#516072]">
+            <svg width="12" height="4" viewBox="0 0 12 4" className="shrink-0" aria-hidden="true">
+              <line x1="0" y1="2" x2="12" y2="2" stroke="#516072" strokeWidth="2" strokeDasharray="3 2" />
+            </svg>
+            <span>{COPY.shadeGap.blockedLegend}</span>
+            <span className="font-mono text-ink tabular-nums">{blockedCount}</span>
+          </span>
+        ) : null}
       </div>
     </div>
   );

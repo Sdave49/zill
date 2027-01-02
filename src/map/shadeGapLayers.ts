@@ -2,7 +2,7 @@ import type maplibregl from 'maplibre-gl';
 import type { Feature, FeatureCollection, LineString, Point, Polygon } from 'geojson';
 import { createProjection } from '../engine/projection';
 import type { DestinationCategory } from '../engine/shadeGap/types';
-import type { Building, CoolingHub, LngLat } from '../types/geo';
+import type { Building, CoolingHub, LngLat, WalkEdge } from '../types/geo';
 import { FACADE_TEXTURE_IDS } from './facadeTextures';
 import type { EmptyProps } from './geojson';
 
@@ -21,6 +21,8 @@ export const SG_SOURCE_IDS = {
   canopyLinesSecondary: 'zill-sg-canopy-lines-secondary',
   canopyPostsPrimary: 'zill-sg-canopy-posts-primary',
   canopyPostsSecondary: 'zill-sg-canopy-posts-secondary',
+  blocked: 'zill-sg-blocked',
+  runnerUps: 'zill-sg-runnerups',
   witnessBefore: 'zill-sg-witness-before',
   witnessAfter: 'zill-sg-witness-after',
 } as const;
@@ -50,6 +52,9 @@ export const SG_LAYER_IDS = {
   canopyFasciaPrimary: 'zill-sg-canopy-fascia-primary',
   canopySlabSecondary: 'zill-sg-canopy-slab-secondary',
   canopySlabPrimary: 'zill-sg-canopy-slab-primary',
+  blocked: 'zill-sg-blocked',
+  runnerUps: 'zill-sg-runnerups',
+  runnerUpsHit: 'zill-sg-runnerups-hit',
   witnessBefore: 'zill-sg-witness-before',
   witnessAfterCasing: 'zill-sg-witness-after-casing',
   witnessAfter: 'zill-sg-witness-after',
@@ -75,6 +80,10 @@ export const SG_PALETTE = {
   canopyFascia: '#C99A3E',
   canopyLine: '#B0883C',
   canopyPost: '#B0883C',
+  blocked: '#516072',
+  blockedSat: '#CBD5E1',
+  runnerUp: '#7A5410',
+  runnerUpSat: '#FDE68A',
   witnessBefore: '#B8664A',
   witnessAfter: '#2F7563',
   witnessCasing: '#F6F1E6',
@@ -96,6 +105,23 @@ export interface SgBuildingProps {
 
 export interface SgIconProps {
   readonly cat: 'lostToSun' | 'reconnected';
+}
+
+export interface RunnerUpLineInput {
+  readonly edgeIndex: number;
+  readonly coordinates: readonly [LngLat, LngLat];
+  readonly gain: number;
+  readonly per100m: number;
+  readonly rank: number | null;
+  readonly scoredOnCount: number;
+}
+
+export interface SgRunnerUpProps {
+  readonly edgeIndex: number;
+  readonly gain: number;
+  readonly per100m: number;
+  readonly rank: number;
+  readonly scoredOnCount: number;
 }
 
 export interface CanopySegmentInput {
@@ -204,6 +230,62 @@ export function sgStationsFC(hubs: readonly CoolingHub[]): FeatureCollection<Poi
       geometry: {
         type: 'Point',
         coordinates: [hub.location[0], hub.location[1]],
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function sgBlockedFC(
+  edges: readonly WalkEdge[],
+  nodes: readonly LngLat[],
+  excludedEdgeIndices: readonly number[],
+): FeatureCollection<LineString, EmptyProps> {
+  const features: Feature<LineString, EmptyProps>[] = [];
+  for (let i = 0; i < excludedEdgeIndices.length; i++) {
+    const edgeIndex = excludedEdgeIndices[i]!;
+    const edge = edges[edgeIndex];
+    if (!edge) continue;
+    const a = nodes[edge.a];
+    const b = nodes[edge.b];
+    if (!a || !b) continue;
+    features.push({
+      type: 'Feature',
+      properties: {},
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [a[0], a[1]],
+          [b[0], b[1]],
+        ],
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
+}
+
+export function sgRunnerUpsFC(
+  items: readonly RunnerUpLineInput[],
+): FeatureCollection<LineString, SgRunnerUpProps> {
+  const features: Feature<LineString, SgRunnerUpProps>[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const [a, b] = item.coordinates;
+    features.push({
+      type: 'Feature',
+      properties: {
+        edgeIndex: item.edgeIndex,
+        gain: item.gain,
+        per100m: item.per100m,
+        rank: item.rank ?? 0,
+        scoredOnCount: item.scoredOnCount,
+      },
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [a[0], a[1]],
+          [b[0], b[1]],
+        ],
       },
     });
   }
@@ -477,6 +559,8 @@ export function addShadeGapLayers(
   ensureSource(map, SG_SOURCE_IDS.canopyLinesSecondary, EMPTY_LINE);
   ensureSource(map, SG_SOURCE_IDS.canopyPostsPrimary, EMPTY_POLY);
   ensureSource(map, SG_SOURCE_IDS.canopyPostsSecondary, EMPTY_POLY);
+  ensureSource(map, SG_SOURCE_IDS.blocked, EMPTY_LINE);
+  ensureSource(map, SG_SOURCE_IDS.runnerUps, EMPTY_LINE);
   ensureSource(map, SG_SOURCE_IDS.witnessBefore, EMPTY_LINE);
   ensureSource(map, SG_SOURCE_IDS.witnessAfter, EMPTY_LINE);
 
@@ -672,6 +756,50 @@ export function addShadeGapLayers(
         'fill-extrusion-base': 4.35,
         'fill-extrusion-height': 4.62,
         'fill-extrusion-opacity': 0.96,
+      },
+    });
+  }
+
+  if (!map.getLayer(SG_LAYER_IDS.blocked)) {
+    map.addLayer({
+      id: SG_LAYER_IDS.blocked,
+      type: 'line',
+      source: SG_SOURCE_IDS.blocked,
+      layout: { visibility: vis, 'line-cap': 'butt', 'line-join': 'round' },
+      paint: {
+        'line-color': showSat ? SG_PALETTE.blockedSat : SG_PALETTE.blocked,
+        'line-width': showSat ? 4 : 4.5,
+        'line-dasharray': [1.6, 1.1],
+        'line-opacity': showSat ? 0.85 : 0.95,
+      },
+    });
+  }
+
+  if (!map.getLayer(SG_LAYER_IDS.runnerUps)) {
+    map.addLayer({
+      id: SG_LAYER_IDS.runnerUps,
+      type: 'line',
+      source: SG_SOURCE_IDS.runnerUps,
+      layout: { visibility: vis, 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': showSat ? SG_PALETTE.runnerUpSat : SG_PALETTE.runnerUp,
+        'line-width': 4.5,
+        'line-dasharray': [0.35, 1.35],
+        'line-opacity': showSat ? 0.95 : 0.92,
+      },
+    });
+  }
+
+  if (!map.getLayer(SG_LAYER_IDS.runnerUpsHit)) {
+    map.addLayer({
+      id: SG_LAYER_IDS.runnerUpsHit,
+      type: 'line',
+      source: SG_SOURCE_IDS.runnerUps,
+      layout: { visibility: vis, 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#000000',
+        'line-width': 12,
+        'line-opacity': 0.01,
       },
     });
   }

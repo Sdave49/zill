@@ -8,7 +8,7 @@ import {
   type BasemapLayerPlan,
 } from './basemapPaint';
 import { ensureFacadeTextures, FACADE_TEXTURE_IDS } from './facadeTextures';
-import { addShadeGapLayers, SG_LAYER_IDS, setShadeGapLayersVisible } from './shadeGapLayers';
+import { addShadeGapLayers, SG_LAYER_IDS, SG_PALETTE, setShadeGapLayersVisible } from './shadeGapLayers';
 import { SATELLITE_TILE_URL, type BasemapMode } from './style';
 
 export type MapTabMode = 'shadegap' | 'route';
@@ -403,5 +403,14 @@ export function setBasemapVisibility(
   }
   if (map.getLayer(SG_LAYER_IDS.bldgAo)) {
     map.setPaintProperty(SG_LAYER_IDS.bldgAo, 'line-opacity', aoOpacity);
+  }
+  if (map.getLayer(SG_LAYER_IDS.blocked)) {
+    map.setPaintProperty(SG_LAYER_IDS.blocked, 'line-color', showSat ? SG_PALETTE.blockedSat : SG_PALETTE.blocked);
+    map.setPaintProperty(SG_LAYER_IDS.blocked, 'line-width', showSat ? 4 : 4.5);
+    map.setPaintProperty(SG_LAYER_IDS.blocked, 'line-opacity', showSat ? 0.85 : 0.95);
+  }
+  if (map.getLayer(SG_LAYER_IDS.runnerUps)) {
+    map.setPaintProperty(SG_LAYER_IDS.runnerUps, 'line-color', showSat ? SG_PALETTE.runnerUpSat : SG_PALETTE.runnerUp);
+    map.setPaintProperty(SG_LAYER_IDS.runnerUps, 'line-opacity', showSat ? 0.95 : 0.92);
   }
 }

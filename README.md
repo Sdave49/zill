@@ -34,6 +34,27 @@ direct sun (`allowRevisit: false`, `minCanopyM = 20 m`, `maxCanopyM = 60 m`):
 - **Building witness view:** Click any extruded building to inspect its shortest `before` walk
   (dashed terracotta) against its canopy-enabled `after` walk (solid jade), computed on demand in
   the Web Worker.
+- **Planner Workbench (Step 4):**
+  - **Canopy budget (`1–5`):** Step between `1` and `5` canopies (`Marina` `13:00`: `82` at `1`,
+    `94` at `3`, `106` at `5`) with marginal `buildings / 100 m` shown on every active row (`59 / 16
+    / 16` for Marina `3`) and `Total` metres kept reconciled underneath.
+  - **Block corridor (`×`) & Reset:** Exclude any chosen corridor (stays walkable, drawn as a
+    dashed muted-slate line with a non-color legend cue) and re-solve against the open plan.
+    Blocking Marina Canopy #1 (`#5938`) yields **`136 / 70 / 96`** (**`+2` buildings vs. open
+    plan**, `101.9 m` total)—demonstrating directly that greedy per-metre placement is not globally
+    optimal. Corridor blocking is disabled while Play Day's fixed-canopy lock is active.
+  - **Runner-ups toggle (off by default):** Reveals dotted `topAlternatives` (plus `#4–#5` when
+    budget `< 5`) with hover tooltips (`+X bldgs, Y/100 m`) and notes quietly if fewer than `5`
+    are found.
+  - **6-hour stress chart:** Slim clickable bar strip (`08:00`, `10:00`, `12:00`, `13:00`, `15:00`,
+    `17:30`) inside the timeline (and expanded mobile sheet), queued strictly after the active run
+    settles. Flags hours with assumed indoor opening hours (`08:00*` in Downtown closes `2,715`
+    `indoor-ac` segments).
+  - **Shareable URL & exports:** Syncs `#sg=<zone>,<season>,<minutes>,<capSec>,<budget>[,<excluded>]`
+    via `history.replaceState` (minutes clamped to `390..1110`, exclusions sorted and deduped) with
+    a `Copy link` button (`Copied` feedback), plus local Blob downloads for `GeoJSON`, `CSV`, and
+    a self-contained printable `Brief` (`zill-<zone>-<hhmm>-<cap>s.{geojson,csv,html}`) carrying
+    the assumptions list, sweep table, and delta vs. open plan when available.
 
 ## Route tab highlights
 
@@ -81,19 +102,29 @@ or emissions claims.
 
 ### Shade Gap — Dubai Marina (`July 15`, `13:00`, 3 canopies)
 
-![Shade Gap view in Dubai Marina at 13:00 on July 15 showing 136 by distance, 70 under 3-minute sun, 94 with 3 canopies](docs/screenshots/step2/02-shadegap-canopies.png)
+![Shade Gap view in Dubai Marina at 13:00 on July 15 showing 136 by distance, 70 under 3-minute sun, 94 with 3 canopies](docs/screenshots/step4/01-default-marina.png)
 
-### Play Day — Golden hour (`July 15`, `17:30`, chrome hidden)
+### Corridor blocked — Canopy #1 excluded (`136 / 70 / 96`, `+2` vs. open plan)
 
-![Full-canvas golden hour view in Dubai Marina at 17:30 with long diagonal shadows](docs/screenshots/step2/04-playday-golden.png)
+![Shade Gap view with Canopy #1 blocked showing 136 / 70 / 96, +2 buildings vs. open plan, Reset, and dashed legend cue](docs/screenshots/step4/04-blocked-1.png)
+
+### Downtown stress chart — `08:00` assumed hours (`13 / 13 / 13`)
+
+![Downtown Dubai at 08:00 showing 13 / 13 / 13, 08* stress bar, and 2715 closed indoor-ac segments note](docs/screenshots/step4/06b-chart-downtown-0800.png)
+
+### Play Day — Golden hour (`July 15`, `17:30`, fixed canopies `136 / 125 / 131`)
+
+![Golden hour view in Dubai Marina at 17:30 with fixed 13:00 canopies yielding 136 / 125 / 131](docs/screenshots/step4/07-golden-1730.png)
 
 ### Route tab — Downtown `d2` (`July 15`, `16:00`, Heat-sensitive)
 
-![Route tab showing Downtown Dubai d2 in Heat-sensitive mode at 16:00 on July 15](docs/screenshots/step2/05-route.png)
+![Route tab showing Downtown Dubai d2 in Heat-sensitive mode at 16:00 on July 15](docs/screenshots/step4/08-route-d2.png)
 
-### Mobile (`390×844`) — Shade Gap collapsed
+### Mobile (`390×844`) — Shade Gap collapsed & expanded
 
-![Mobile 390x844 view of Shade Gap with bottom sheet collapsed](docs/screenshots/step2/08-mobile-collapsed.png)
+![Mobile 390x844 view of Shade Gap with bottom sheet collapsed](docs/screenshots/step4/11-mobile-collapsed.png)
+
+![Mobile 390x844 view of Shade Gap with bottom sheet expanded showing 44 px targets, stress chart, exports, and Copy link](docs/screenshots/step4/12b-mobile-expanded-bottom.png)
 
 ## Run locally (PowerShell)
 
@@ -116,11 +147,11 @@ npm run preview
 
 Latest verification on `feat/shade-gap`:
 
-- **Tests:** **`78/78` passed** across **`15` test files** (`npm run verify`, `8.04 s` Vitest run;
-  6,400-node grid search `132.78 ms`, limit `150 ms`).
-- **Combined production JS:** **`1,420,278 B`** (limit `1,600,000 B`):
-  - `dist/assets/index-C_6O7Erp.js`: `1,394,044 B` (`379.91 kB` gzip)
-  - `dist/assets/shadeGap.worker-DPo95D4J.js`: `26,234 B`
+- **Tests:** **`98/98` passed** across **`17` test files** (`npm run verify`, `13.80 s` Vitest run;
+  6,400-node grid search `77.44 ms`, limit `150 ms`).
+- **Combined production JS:** **`1,457,929 B`** (limit `1,600,000 B`; `142,071 B` remaining):
+  - `dist/assets/index-D4BlNOu_.js`: `1,428,930 B` (`390.66 kB` gzip)
+  - `dist/assets/shadeGap.worker-BFqeM9CW.js`: `28,999 B`
 - **Field check:** `4/8` (`50.0%`), matching `docs/FIELD_CHECK.md`.
 
 ## Architecture and data

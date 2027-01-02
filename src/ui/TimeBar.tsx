@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { SeasonId } from '../types/geo';
 import { COPY } from './copy';
 import { PlayDayButton } from './PlayDayButton';
@@ -23,6 +23,7 @@ export interface TimeBarProps {
   readonly capSec?: SunLimitSec;
   readonly onCap?: (capSec: SunLimitSec) => void;
   readonly onOpenMethod?: () => void;
+  readonly stressChart?: ReactNode;
   readonly embedded?: boolean;
 }
 
@@ -41,6 +42,7 @@ export function TimeBar({
   capSec,
   onCap,
   onOpenMethod,
+  stressChart,
   embedded = false,
 }: TimeBarProps) {
   const capGroupName = useId();
@@ -90,6 +92,8 @@ export function TimeBar({
         onChange={onMinutes}
         onCommit={onCommit}
       />
+
+      {stressChart}
 
       <div className="flex shrink-0 items-center gap-4">
         {capSec !== undefined && onCap ? (

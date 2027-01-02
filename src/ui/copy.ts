@@ -92,6 +92,7 @@ export const COPY = {
   },
   shadeGap: {
     updating: 'Updating',
+    rankingRunnerUps: (checked: number, total: number) => `Ranking runner-ups ${checked}/${total}`,
     retry: 'Retry',
     sunLimitLabel: 'Sun limit',
     sunLimitAriaLabel: 'Unbroken sun limit in seconds',
@@ -100,6 +101,20 @@ export const COPY = {
     captionCanopies: (count: number) =>
       count === 1 ? 'with 1 canopy' : `with ${count} canopies`,
     furtherOptions: 'Further options',
+    runnerUpsLabel: 'Runner-ups',
+    runnerUpsFewerNote: (count: number) =>
+      count === 0 ? 'No further runner-ups found.' : `Only ${count} of 5 runner-ups found.`,
+    blockedLegend: 'Blocked',
+    blockPauseHint: 'Pause Play day to block corridors',
+    stressChartAriaLabel: 'Six-hour canopy stress test',
+    stressChartSweeping: (done: number, total: number) => `Sweeping ${done}/${total}`,
+    stressAssumedFlag: 'Assumed hours',
+    copyLink: 'Copy link',
+    copiedLink: 'Copied',
+    copyFailed: 'Copy failed',
+    exportGeoJson: 'GeoJSON',
+    exportCsv: 'CSV',
+    exportBrief: 'Brief',
     noCanopyGain: 'No single walkway adds buildings at this hour.',
     fixedCaption: (clock: string) => `Canopies chosen at ${clock}, held fixed`,
     selectHint: 'Click any building for its walk.',

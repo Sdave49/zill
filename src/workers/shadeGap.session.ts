@@ -244,7 +244,13 @@ export function createShadeGapSession(deps: ShadeGapSessionDeps): ShadeGapSessio
           }
 
           const event = next.value;
-          if (event.kind === 'canopy') {
+          if (event.kind === 'progress' && event.progress.ranking) {
+            post({
+              type: 'progress',
+              requestId: runId,
+              progress: event.progress,
+            });
+          } else if (event.kind === 'canopy') {
             activeCanopySet.add(event.canopy.edgeIndex);
             const nextSnap: SnapshotState = {
               adjacency,

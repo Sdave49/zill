@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { PRESETS } from './data/presets';
 import { ZONES } from './data/zones';
+import { buildPlanCSV, buildPlanGeoJSON, buildPlanningBriefHTML, type PlanExportInput } from './engine/shadeGap/exportPlan';
+import { normalizeEdgeIndices } from './engine/shadeGap/optimize';
+import { encodeScenario, parseScenario } from './engine/shadeGap/scenarioUrl';
+import { DEFAULT_BUDGET } from './engine/shadeGap/types';
 import { formatClock } from './engine/time';
 import { getDaylight } from './engine/solar';
 import { usePlayDay } from './hooks/usePlayDay';
@@ -8,8 +12,16 @@ import { selectNotice, useRouting } from './hooks/useRouting';
 import { useShadeGap } from './hooks/useShadeGap';
 import { useZoneData } from './hooks/useZoneData';
 import { MapView } from './map/MapView';
+import type { RunnerUpLineInput } from './map/shadeGapLayers';
 import type { BasemapMode } from './map/style';
-import { initialState, reducer, type AppTab } from './state/appState';
+import {
+  initialState,
+  MAX_SLIDER_MINUTES,
+  MIN_SLIDER_MINUTES,
+  reducer,
+  type AppState,
+  type AppTab,
+} from './state/appState';
 import type { LngLat, RoutingMode, SeasonId, ZoneId } from './types/geo';
 import { Banner } from './ui/Banner';
 import { BasemapToggle } from './ui/BasemapToggle';
@@ -24,12 +36,14 @@ import { Legend } from './ui/Legend';
 import { MethodLink } from './ui/MethodLink';
 import { MethodSheet } from './ui/MethodSheet';
 import { ModeSelector } from './ui/ModeSelector';
+import { PlanActions, type CopyStatus } from './ui/PlanActions';
+import { PlanControls } from './ui/PlanControls';
 import { PresetPills } from './ui/PresetPills';
 import { RouteTable } from './ui/RouteTable';
 import { SeasonToggle } from './ui/SeasonToggle';
 import { ShadeGapLedger } from './ui/ShadeGapLedger';
-import { PlanControls } from './ui/PlanControls';
 import { ShadeGapLegend } from './ui/ShadeGapLegend';
+import { StressChart } from './ui/StressChart';
 import { TabBar } from './ui/TabBar';
 import { TimeBar, type SunLimitSec } from './ui/TimeBar';
 import { ZoneSwitch } from './ui/ZoneSwitch';
@@ -82,8 +96,74 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 const SUN_LIMIT_OPTIONS: readonly SunLimitSec[] = [90, 180, 300];
 
+interface BootConfig {
+  readonly state: AppState;
+  readonly budget: number;
+  readonly blocked: { readonly zone: ZoneId; readonly ids: readonly number[] };
+}
+
+function getBootConfig(): BootConfig {
+  if (typeof window === 'undefined') {
+    return {
+      state: initialState,
+      budget: DEFAULT_BUDGET,
+      blocked: { zone: initialState.shadeGap.zone, ids: [] },
+    };
+  }
+  const parsed = parseScenario(window.location.hash);
+  if (!parsed) {
+    return {
+      state: initialState,
+      budget: DEFAULT_BUDGET,
+      blocked: { zone: initialState.shadeGap.zone, ids: [] },
+    };
+  }
+  const clampedMinutes = Math.min(
+    MAX_SLIDER_MINUTES,
+    Math.max(MIN_SLIDER_MINUTES, Math.round(parsed.minutes)),
+  );
+  return {
+    state: {
+      ...initialState,
+      activeTab: 'shadegap',
+      shadeGap: {
+        ...initialState.shadeGap,
+        zone: parsed.zone,
+        season: parsed.season,
+        minutes: clampedMinutes,
+        capSec: parsed.capSec,
+        selectedBuildingId: null,
+      },
+    },
+    budget: parsed.budget,
+    blocked: {
+      zone: parsed.zone,
+      ids: normalizeEdgeIndices(parsed.excludedEdgeIndices),
+    },
+  };
+}
+
+function sameSortedIds(a: readonly number[], b: readonly number[]): boolean {
+  const na = normalizeEdgeIndices(a);
+  const nb = normalizeEdgeIndices(b);
+  return na.length === nb.length && na.every((v, i) => v === nb[i]);
+}
+
+function downloadBlob(content: string, mime: string, filename: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function App() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const [boot] = useState<BootConfig>(() => getBootConfig());
+  const [state, dispatch] = useReducer(reducer, boot.state);
   const activeTab = state.activeTab;
   const activeZone = activeTab === 'shadegap' ? state.shadeGap.zone : state.route.zone;
   const activeSeason = activeTab === 'shadegap' ? state.shadeGap.season : state.route.season;
@@ -143,9 +223,53 @@ export default function App() {
     readonly edgeIndices: readonly number[];
   }>({ active: false, edgeIndices: [] });
 
-  const [budget, setBudget] = useState(3);
-  const [blocked, setBlocked] = useState<{ readonly zone: ZoneId; readonly ids: readonly number[] }>({ zone: 'marina', ids: [] });
-  const excluded = useMemo(() => (blocked.zone === state.shadeGap.zone ? blocked.ids : []), [blocked, state.shadeGap.zone]);
+  const [budget, setBudget] = useState(boot.budget);
+  const [blocked, setBlocked] = useState<{ readonly zone: ZoneId; readonly ids: readonly number[] }>(
+    boot.blocked,
+  );
+  const [showRunnerUps, setShowRunnerUps] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<CopyStatus>('idle');
+  const copyTimerRef = useRef<number | null>(null);
+  const excluded = useMemo(
+    () => (blocked.zone === state.shadeGap.zone ? normalizeEdgeIndices(blocked.ids) : []),
+    [blocked, state.shadeGap.zone],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Keep shareable URL hash synchronized with the active Shade Gap scenario.
+  useEffect(() => {
+    if (activeTab !== 'shadegap') return;
+    const hash = encodeScenario({
+      zone: state.shadeGap.zone,
+      season: state.shadeGap.season,
+      minutes: state.shadeGap.minutes,
+      capSec: state.shadeGap.capSec,
+      budget,
+      excludedEdgeIndices: excluded,
+    });
+    if (window.location.hash !== hash) {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}${hash}`,
+      );
+    }
+  }, [
+    activeTab,
+    state.shadeGap.zone,
+    state.shadeGap.season,
+    state.shadeGap.minutes,
+    state.shadeGap.capSec,
+    budget,
+    excluded,
+  ]);
 
   const shadeGap = useShadeGap({
     budget,
@@ -219,10 +343,13 @@ export default function App() {
     (zone: ZoneId) => {
       setOrbiting(false);
       playDay.pause(true);
+      if (activeTab === 'shadegap' && zone !== state.shadeGap.zone) {
+        setBlocked({ zone, ids: [] });
+      }
       dispatch({ type: 'SET_ZONE', zone });
       setFitSeq((prev) => prev + 1);
     },
-    [playDay],
+    [playDay, activeTab, state.shadeGap.zone],
   );
 
   const handleSeasonChange = useCallback(
@@ -429,16 +556,238 @@ export default function App() {
   }, [playDay.fixedLock, shadeGap.primaryCanopies]);
 
   const shownFurtherOptions = playDay.fixedLock ? [] : shadeGap.furtherOptions;
+  const blockDisabled = playDay.fixedLock !== null;
 
-  const handleBlock = (edgeIndex: number) => {
-    playDay.pause(true);
-    setBlocked({ zone: state.shadeGap.zone, ids: [...excluded, edgeIndex] });
-  };
+  const runnerUpLines = useMemo<readonly RunnerUpLineInput[]>(() => {
+    if (playDay.fixedLock) return [];
+    const seen = new Set<number>();
+    const out: RunnerUpLineInput[] = [];
+    for (let i = 0; i < shadeGap.furtherOptions.length; i++) {
+      const c = shadeGap.furtherOptions[i]!;
+      if (seen.has(c.edgeIndex)) continue;
+      seen.add(c.edgeIndex);
+      out.push({
+        edgeIndex: c.edgeIndex,
+        coordinates: c.coordinates,
+        gain: c.gain,
+        per100m: c.lengthM > 0 ? (c.gain / c.lengthM) * 100 : 0,
+        rank: shownPrimaryCanopies.length + i + 1,
+        scoredOnCount: shownPrimaryCanopies.length + i,
+      });
+    }
+    const scoredOnTotal = shadeGap.allCanopies.length;
+    for (let i = 0; i < shadeGap.topAlternatives.length; i++) {
+      const a = shadeGap.topAlternatives[i]!;
+      if (seen.has(a.edgeIndex)) continue;
+      seen.add(a.edgeIndex);
+      out.push({
+        edgeIndex: a.edgeIndex,
+        coordinates: a.coordinates,
+        gain: a.potentialGain,
+        per100m: a.per100m,
+        rank: null,
+        scoredOnCount: scoredOnTotal,
+      });
+    }
+    return out;
+  }, [
+    playDay.fixedLock,
+    shadeGap.furtherOptions,
+    shadeGap.topAlternatives,
+    shadeGap.allCanopies.length,
+    shownPrimaryCanopies.length,
+  ]);
+
+  const runnerUpNote = useMemo(() => {
+    if (!showRunnerUps || playDay.fixedLock) return null;
+    if (shadeGap.status !== 'ready' || shadeGap.isSyncing) return null;
+    if (shadeGap.topAlternatives.length >= 5) return null;
+    return COPY.shadeGap.runnerUpsFewerNote(shadeGap.topAlternatives.length);
+  }, [showRunnerUps, playDay.fixedLock, shadeGap.status, shadeGap.isSyncing, shadeGap.topAlternatives.length]);
+
+  const activeAssumedHoursNote = useMemo(() => {
+    const exact = shadeGap.sweepHours.find(
+      (h) => h.minutes === state.shadeGap.minutes && h.assumedHoursNote !== null,
+    );
+    if (exact?.assumedHoursNote) return exact.assumedHoursNote;
+    const flagged = shadeGap.sweepHours.filter((h) => h.assumedHoursNote !== null);
+    if (flagged.length === 0) return null;
+    const clocks = flagged.map((h) => formatClock(h.minutes)).join(', ');
+    return `${clocks} uses assumed indoor opening hours.`;
+  }, [shadeGap.sweepHours, state.shadeGap.minutes]);
+
+  const handleBlock = useCallback(
+    (edgeIndex: number) => {
+      if (playDay.fixedLock) return;
+      playDay.pause(true);
+      setBlocked((prev) => {
+        const currentIds = prev.zone === state.shadeGap.zone ? prev.ids : [];
+        return {
+          zone: state.shadeGap.zone,
+          ids: normalizeEdgeIndices([...currentIds, edgeIndex]),
+        };
+      });
+    },
+    [playDay, state.shadeGap.zone],
+  );
+
+  const handleToggleRunnerUps = useCallback(() => {
+    setShowRunnerUps((prev) => !prev);
+  }, []);
+
+  const handleSelectSweepMinutes = useCallback(
+    (nextMinutes: number) => {
+      setOrbiting(false);
+      playDay.pause(true);
+      dispatch({ type: 'SET_MINUTES', minutes: nextMinutes });
+    },
+    [playDay],
+  );
+
+  const handleCopyLink = useCallback(() => {
+    const hash = encodeScenario({
+      zone: state.shadeGap.zone,
+      season: state.shadeGap.season,
+      minutes: state.shadeGap.minutes,
+      capSec: state.shadeGap.capSec,
+      budget,
+      excludedEdgeIndices: excluded,
+    });
+    const url = `${window.location.origin}${window.location.pathname}${window.location.search}${hash}`;
+    const setFeedback = (next: CopyStatus) => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      setCopyStatus(next);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopyStatus('idle');
+      }, 2000);
+    };
+    const fallbackCopy = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        setFeedback(ok ? 'copied' : 'failed');
+      } catch {
+        setFeedback('failed');
+      }
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(url).then(() => setFeedback('copied'), fallbackCopy);
+    } else {
+      fallbackCopy();
+    }
+  }, [
+    state.shadeGap.zone,
+    state.shadeGap.season,
+    state.shadeGap.minutes,
+    state.shadeGap.capSec,
+    budget,
+    excluded,
+  ]);
+
+  const selectedPlanEdges = useMemo(
+    () => normalizeEdgeIndices(shadeGap.allCanopies.slice(0, budget).map((c) => c.edgeIndex)),
+    [shadeGap.allCanopies, budget],
+  );
+
+  const canExport =
+    activeTab === 'shadegap' &&
+    zoneData.status === 'ready' &&
+    runtime !== null &&
+    runtime.dataset.meta.id === state.shadeGap.zone &&
+    shadeGap.status === 'ready' &&
+    !shadeGap.isSyncing &&
+    playDay.fixedLock === null &&
+    shadeGap.counts !== null &&
+    shadeGap.displayedScenarioKey !== null &&
+    !selectedPlanEdges.some((edge) => excluded.includes(edge));
+
+  const buildExportInput = useCallback((): PlanExportInput | null => {
+    if (
+      !canExport ||
+      !runtime ||
+      !shadeGap.counts
+    ) {
+      return null;
+    }
+    const matchingSweep =
+      shadeGap.sweep &&
+      shadeGap.sweep.season === state.shadeGap.season &&
+      shadeGap.sweep.capSec === state.shadeGap.capSec &&
+      sameSortedIds(shadeGap.sweep.edgeIndices, selectedPlanEdges)
+        ? shadeGap.sweep
+        : undefined;
+    return {
+      scenario: {
+        zone: state.shadeGap.zone,
+        season: state.shadeGap.season,
+        minutes: state.shadeGap.minutes,
+        capSec: state.shadeGap.capSec,
+        budget,
+        excludedEdgeIndices: excluded,
+      },
+      dataset: runtime.dataset,
+      noCapCount: shadeGap.counts.noCap,
+      baselineCount: shadeGap.counts.baseline,
+      notCountedCount: shadeGap.counts.notCounted,
+      totalDestinations: shadeGap.counts.totalDestinations,
+      canopies: shadeGap.allCanopies,
+      unconstrainedCanopies: shadeGap.unconstrainedCanopies,
+      alternatives: shadeGap.topAlternatives,
+      sweep: matchingSweep,
+      generatedAt: new Date().toISOString(),
+    };
+  }, [
+    canExport,
+    runtime,
+    shadeGap.counts,
+    shadeGap.sweep,
+    shadeGap.allCanopies,
+    shadeGap.unconstrainedCanopies,
+    shadeGap.topAlternatives,
+    state.shadeGap.zone,
+    state.shadeGap.season,
+    state.shadeGap.minutes,
+    state.shadeGap.capSec,
+    budget,
+    excluded,
+    selectedPlanEdges,
+  ]);
+
+  const exportStem = `zill-${state.shadeGap.zone}-${formatClock(state.shadeGap.minutes).replace(':', '')}-${state.shadeGap.capSec}s`;
+
+  const handleExportGeoJson = useCallback(() => {
+    const input = buildExportInput();
+    if (!input) return;
+    downloadBlob(buildPlanGeoJSON(input), 'application/geo+json;charset=utf-8', `${exportStem}.geojson`);
+  }, [buildExportInput, exportStem]);
+
+  const handleExportCsv = useCallback(() => {
+    const input = buildExportInput();
+    if (!input) return;
+    downloadBlob(buildPlanCSV(input), 'text/csv;charset=utf-8', `${exportStem}.csv`);
+  }, [buildExportInput, exportStem]);
+
+  const handleExportBrief = useCallback(() => {
+    const input = buildExportInput();
+    if (!input) return;
+    downloadBlob(buildPlanningBriefHTML(input), 'text/html;charset=utf-8', `${exportStem}.html`);
+  }, [buildExportInput, exportStem]);
+
   const planControls = (
     <PlanControls
       budget={budget}
       blockedCount={excluded.length}
       delta={shadeGap.delta}
+      showRunnerUps={showRunnerUps}
+      runnerUpNote={runnerUpNote}
       onBudget={(n) => {
         playDay.pause(true);
         setBudget(n);
@@ -447,8 +796,43 @@ export default function App() {
         playDay.pause(true);
         setBlocked({ zone: state.shadeGap.zone, ids: [] });
       }}
+      onToggleRunnerUps={handleToggleRunnerUps}
     />
   );
+
+  const desktopPlanActions = (
+    <PlanActions
+      compact
+      exportDisabled={!canExport}
+      copyStatus={copyStatus}
+      onExportGeoJson={handleExportGeoJson}
+      onExportCsv={handleExportCsv}
+      onExportBrief={handleExportBrief}
+      onCopyLink={handleCopyLink}
+    />
+  );
+
+  const mobilePlanActions = (
+    <PlanActions
+      exportDisabled={!canExport}
+      copyStatus={copyStatus}
+      onExportGeoJson={handleExportGeoJson}
+      onExportCsv={handleExportCsv}
+      onExportBrief={handleExportBrief}
+      onCopyLink={handleCopyLink}
+    />
+  );
+
+  const stressChartDesktop =
+    activeTab === 'shadegap' ? (
+      <StressChart
+        compact
+        hours={shadeGap.sweepHours}
+        activeMinutes={state.shadeGap.minutes}
+        sweepingProgress={shadeGap.sweepStatus === 'running' ? shadeGap.sweepProgress : null}
+        onSelectMinutes={handleSelectSweepMinutes}
+      />
+    ) : undefined;
 
   const mobilePeek = useMemo(() => {
     if (activeTab === 'shadegap') {
@@ -517,7 +901,7 @@ export default function App() {
               {COPY.shadeGap.fixedCaption(formatClock(playDay.fixedLock.chosenAtMinutes))}
             </p>
           ) : (
-            <ShadeGapLegend counts={isUpdating ? null : shadeGap.counts} compact />
+            <ShadeGapLegend counts={isUpdating ? null : shadeGap.counts} blockedCount={excluded.length} compact />
           )}
           <TimeBar
             embedded
@@ -526,7 +910,10 @@ export default function App() {
             sunriseMin={daylight.sunriseMin}
             sunsetMin={daylight.sunsetMin}
             playing={playDay.playing}
-            playDisabled={shadeGap.status !== 'ready' || shadeGap.primaryCanopies.length === 0}
+            playDisabled={
+              !playDay.playing &&
+              (shadeGap.status !== 'ready' || shadeGap.primaryCanopies.length === 0)
+            }
             reducedMotion={reducedMotion}
             onTogglePlay={playDay.toggle}
             onSeason={handleSeasonChange}
@@ -650,6 +1037,7 @@ export default function App() {
     state.route.hubTarget,
     state.route.from,
     routing,
+    excluded.length,
   ]);
 
   return (
@@ -681,6 +1069,9 @@ export default function App() {
         sgCategories={shadeGap.categories}
         sgPrimaryCanopies={shownPrimaryCanopies}
         sgFurtherOptions={shownFurtherOptions}
+        sgExcludedEdgeIndices={excluded}
+        sgRunnerUps={runnerUpLines}
+        sgShowRunnerUps={showRunnerUps}
         sgSelectedBuildingId={state.shadeGap.selectedBuildingId}
         sgWitness={shadeGap.witness}
         onTilesDown={handleTilesDown}
@@ -723,10 +1114,15 @@ export default function App() {
                   counts={shadeGap.counts}
                   primaryCanopies={shownPrimaryCanopies}
                   furtherOptions={shownFurtherOptions}
+                  blockedCount={excluded.length}
+                  blockDisabled={blockDisabled}
+                  rankingProgress={shadeGap.rankingProgress}
+                  assumedHoursNote={activeAssumedHoursNote}
                   fixedChosenAtMinutes={playDay.fixedLock?.chosenAtMinutes ?? null}
                   witness={shadeGap.witness}
                   onRetry={shadeGap.retry}
                   controls={planControls}
+                  footer={desktopPlanActions}
                   onBlock={handleBlock}
                   onCloseWitness={handleCloseWitness}
                 />
@@ -784,6 +1180,7 @@ export default function App() {
                 capSec={activeTab === 'shadegap' ? state.shadeGap.capSec : undefined}
                 onCap={activeTab === 'shadegap' ? handleCapChange : undefined}
                 onOpenMethod={handleOpenMethod}
+                stressChart={stressChartDesktop}
               />
             </>
           ) : (
@@ -846,49 +1243,74 @@ export default function App() {
                     </div>
 
                     {shownPrimaryCanopies.length > 0 ? (
-                      <ol className="flex flex-col border-t border-hairline pt-2">
-                        {shownPrimaryCanopies.map((c, idx) => (
-                          <li
-                            key={c.edgeIndex}
-                            className="grid grid-cols-[16px_42px_54px_1fr_44px] items-baseline gap-1 border-b border-hairline/70 py-1.5 text-[12px] leading-4 last:border-b-0"
-                          >
-                            <span className="font-mono text-muted tabular-nums">{idx + 1}</span>
-                            <span className="font-mono font-medium text-amber-ink tabular-nums">
-                              +{c.gain}
-                            </span>
-                            <span>
-                              <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span>{' '}
-                              <span className="text-[11px] text-muted">m</span>
-                            </span>
-                            {idx === 0 ? (
+                      <div className="flex flex-col border-t border-hairline pt-2">
+                        <ol className="flex flex-col">
+                          {shownPrimaryCanopies.map((c, idx) => (
+                            <li
+                              key={c.edgeIndex}
+                              className="grid grid-cols-[16px_40px_54px_1fr_44px] items-center gap-1 border-b border-hairline/70 py-1 text-[12px] leading-4 last:border-b-0"
+                            >
+                              <span className="font-mono text-muted tabular-nums">{idx + 1}</span>
+                              <span className="font-mono font-medium text-amber-ink tabular-nums">
+                                +{c.gain}
+                              </span>
+                              <span>
+                                <span className="font-mono tabular-nums">{c.lengthM.toFixed(1)}</span>{' '}
+                                <span className="text-[11px] text-muted">m</span>
+                              </span>
                               <span className="text-right text-[11px] text-muted">
                                 <span className="font-mono text-ink tabular-nums">
-                                  {Math.round(c.cumulativeGainPer100m)}
-                                </span>{' '}
-                                per 100 m
+                                  {c.lengthM > 0 ? Math.round((c.gain / c.lengthM) * 100) : 0}
+                                </span>
+                                /100 m
                               </span>
-                            ) : idx === shownPrimaryCanopies.length - 1 ? (
-                              <span className="text-right text-[11px] text-muted">
-                                <span className="font-mono text-ink tabular-nums">
-                                  {shownPrimaryCanopies.reduce((sum, item) => sum + item.lengthM, 0).toFixed(1)}
-                                </span>{' '}
-                                m total
-                              </span>
-                            ) : (
-                              <span />
-                            )}
-                            <button type="button" aria-label={`Block corridor ${idx + 1}`} onClick={() => handleBlock(c.edgeIndex)} className="h-11 w-11 cursor-pointer text-muted">×</button>
-                          </li>
-                        ))}
-                      </ol>
+                              <button
+                                type="button"
+                                disabled={blockDisabled}
+                                aria-label={`Block corridor ${idx + 1}`}
+                                title={blockDisabled ? COPY.shadeGap.blockPauseHint : 'Block'}
+                                onClick={() => handleBlock(c.edgeIndex)}
+                                className="flex h-11 w-11 cursor-pointer items-center justify-center text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-jade-ink disabled:cursor-not-allowed disabled:opacity-35"
+                              >
+                                ×
+                              </button>
+                            </li>
+                          ))}
+                        </ol>
+                        <p className="pt-1 text-[11px] leading-4 text-muted">
+                          Total{' '}
+                          <span className="font-mono text-ink tabular-nums">
+                            {shownPrimaryCanopies.reduce((sum, item) => sum + item.lengthM, 0).toFixed(1)}
+                          </span>{' '}
+                          m
+                        </p>
+                      </div>
+                    ) : null}
+
+                    {shadeGap.rankingProgress && (shadeGap.status === 'updating' || shadeGap.status === 'streaming') ? (
+                      <p className="text-[11px] leading-4 text-muted">
+                        {COPY.shadeGap.rankingRunnerUps(
+                          shadeGap.rankingProgress.checked,
+                          shadeGap.rankingProgress.total,
+                        )}
+                      </p>
                     ) : null}
 
                     {planControls}
+                    <StressChart
+                      hours={shadeGap.sweepHours}
+                      activeMinutes={state.shadeGap.minutes}
+                      sweepingProgress={shadeGap.sweepStatus === 'running' ? shadeGap.sweepProgress : null}
+                      onSelectMinutes={handleSelectSweepMinutes}
+                    />
+                    {activeAssumedHoursNote ? (
+                      <p className="text-[11px] leading-4 text-amber-ink">* {activeAssumedHoursNote}</p>
+                    ) : null}
                     {shownFurtherOptions.length > 0 ? (
                       <div className="flex items-baseline justify-between gap-2 border-t border-hairline pt-2 text-[11px] leading-4 text-muted">
                         <span>{COPY.shadeGap.furtherOptions}</span>
                         <span className="flex items-center gap-2">
-                          {shownFurtherOptions.map((c, idx) => (
+                          {shownFurtherOptions.slice(0, 2).map((c, idx) => (
                             <span key={c.edgeIndex}>
                               <span className="font-mono text-ink/70 tabular-nums">#{shownPrimaryCanopies.length + idx + 1}</span>{' '}
                               <span className="font-mono text-amber-ink tabular-nums">+{c.gain}</span>{' '}
@@ -914,8 +1336,10 @@ export default function App() {
                       </div>
                     ) : null}
 
+                    {mobilePlanActions}
+
                     <div className="border-t border-hairline pt-1">
-                      <ShadeGapLegend counts={shadeGap.counts} />
+                      <ShadeGapLegend counts={shadeGap.counts} blockedCount={excluded.length} />
                     </div>
                   </>
                 ) : (

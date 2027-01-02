@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { compareAtBudget, normalizeEdgeIndices } from '../engine/shadeGap/optimize';
+import type { SweepHour } from '../engine/shadeGap/sweepDay';
 import {
   DEFAULT_MAX_CANOPIES,
   DEFAULT_MIN_CANOPY_M,
+  type CanopyAlternative,
   type CanopyChoice,
   type DestinationCategory,
   type OptimizeStoppedReason,
@@ -9,15 +12,17 @@ import {
   type WitnessPath,
 } from '../engine/shadeGap/types';
 import type { SeasonId, ZoneId } from '../types/geo';
-import { createShadeGapClient, type ShadeGapClient } from '../workers/shadeGapClient';
 import type { ShadeGapResponse } from '../workers/shadeGap.protocol';
+import { createShadeGapClient, type ShadeGapClient } from '../workers/shadeGapClient';
 
 const DEBOUNCE_MS = 250;
 const CANOPY_REVEAL_GAP_MS = 500;
 const BUILDING_FLIP_DELAY_MS = 350;
-const PRIMARY_CANOPY_COUNT = 3;
+const WORKER_WITNESS_MAX_CANOPIES = 3;
 
 export type ShadeGapStatus = 'idle' | 'initializing' | 'updating' | 'streaming' | 'ready' | 'error';
+
+export type SweepStatus = 'idle' | 'running' | 'ready' | 'error';
 
 export interface AnimatedCanopy extends CanopyChoice {
   readonly revealStartedAt: number;
@@ -45,12 +50,35 @@ export interface ShadeGapWitnessState {
   readonly receivedAt: number;
 }
 
-interface CachedRun {
+export interface RankingProgress {
+  readonly checked: number;
+  readonly total: number;
+}
+
+export interface CachedSweep {
+  readonly season: SeasonId;
+  readonly capSec: ShadeGapCapSec;
+  readonly edgeIndices: readonly number[];
+  readonly hours: readonly SweepHour[];
+}
+
+export interface SweepProgressState {
+  readonly completed: number;
+  readonly total: number;
+}
+
+interface CachedEval {
   readonly counts: ShadeGapCounts;
   readonly categories: Readonly<Record<string, DestinationCategory>>;
-  readonly primaryCanopies: readonly CanopyChoice[];
-  readonly furtherOptions: readonly CanopyChoice[];
+}
+
+interface CachedRun {
+  readonly baselineCounts: ShadeGapCounts;
+  readonly baselineCategories: Readonly<Record<string, DestinationCategory>>;
+  readonly allCanopies: readonly CanopyChoice[];
+  readonly topAlternatives: readonly CanopyAlternative[];
   readonly stoppedReason: OptimizeStoppedReason;
+  readonly excludedEdgeIndices: readonly number[];
 }
 
 function prefersReducedMotion(): boolean {
@@ -60,18 +88,39 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function cacheKey(zone: ZoneId, season: SeasonId, minutes: number, capSec: ShadeGapCapSec, excluded: readonly number[] = []): string {
-  return `${zone}|${season}|${minutes}|${capSec}|${excluded.join(',')}`;
+function runCacheKey(
+  zone: ZoneId,
+  season: SeasonId,
+  minutes: number,
+  capSec: ShadeGapCapSec,
+  excluded: readonly number[] = [],
+): string {
+  return `${zone}|${season}|${minutes}|${capSec}|${normalizeEdgeIndices(excluded).join(',')}`;
 }
 
-function snapshotKey(
+function evalCacheKey(
   zone: ZoneId,
   season: SeasonId,
   minutes: number,
   capSec: ShadeGapCapSec,
   edgeIndices: readonly number[],
 ): string {
-  return `${zone}|${season}|${minutes}|${capSec}|${edgeIndices.join(',')}`;
+  return `${zone}|${season}|${minutes}|${capSec}|${normalizeEdgeIndices(edgeIndices).join(',')}`;
+}
+
+function sweepCacheKey(
+  zone: ZoneId,
+  season: SeasonId,
+  capSec: ShadeGapCapSec,
+  edgeIndices: readonly number[],
+): string {
+  return `${zone}|${season}|${capSec}|${normalizeEdgeIndices(edgeIndices).join(',')}`;
+}
+
+function sameSortedEdges(a: readonly number[], b: readonly number[]): boolean {
+  const na = normalizeEdgeIndices(a);
+  const nb = normalizeEdgeIndices(b);
+  return na.length === nb.length && na.every((v, i) => v === nb[i]);
 }
 
 export interface UseShadeGapParams {
@@ -89,12 +138,22 @@ export interface UseShadeGapParams {
 
 export interface UseShadeGapResult {
   readonly status: ShadeGapStatus;
+  readonly isSyncing: boolean;
   readonly delta: number | null;
   readonly errorMessage: string | null;
   readonly counts: ShadeGapCounts | null;
   readonly categories: Readonly<Record<string, DestinationCategory>> | null;
+  readonly allCanopies: readonly CanopyChoice[];
   readonly primaryCanopies: readonly AnimatedCanopy[];
   readonly furtherOptions: readonly CanopyChoice[];
+  readonly topAlternatives: readonly CanopyAlternative[];
+  readonly unconstrainedCanopies: readonly CanopyChoice[] | undefined;
+  readonly rankingProgress: RankingProgress | null;
+  readonly sweep: CachedSweep | null;
+  readonly sweepHours: readonly SweepHour[];
+  readonly sweepStatus: SweepStatus;
+  readonly sweepProgress: SweepProgressState | null;
+  readonly displayedScenarioKey: string | null;
   readonly witness: ShadeGapWitnessState | null;
   readonly stoppedReason: OptimizeStoppedReason | null;
   readonly retry: () => void;
@@ -125,10 +184,19 @@ export function useShadeGap({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [counts, setCounts] = useState<ShadeGapCounts | null>(null);
   const [categories, setCategories] = useState<Record<string, DestinationCategory> | null>(null);
+  const [allCanopies, setAllCanopies] = useState<readonly CanopyChoice[]>([]);
   const [primaryCanopies, setPrimaryCanopies] = useState<readonly AnimatedCanopy[]>([]);
   const [furtherOptions, setFurtherOptions] = useState<readonly CanopyChoice[]>([]);
+  const [topAlternatives, setTopAlternatives] = useState<readonly CanopyAlternative[]>([]);
+  const [rankingProgress, setRankingProgress] = useState<RankingProgress | null>(null);
+  const [sweep, setSweep] = useState<CachedSweep | null>(null);
+  const [sweepPartialHours, setSweepPartialHours] = useState<readonly SweepHour[]>([]);
+  const [sweepStatus, setSweepStatus] = useState<SweepStatus>('idle');
+  const [sweepProgress, setSweepProgress] = useState<SweepProgressState | null>(null);
   const [witness, setWitness] = useState<ShadeGapWitnessState | null>(null);
   const [stoppedReason, setStoppedReason] = useState<OptimizeStoppedReason | null>(null);
+  const [syncedEvalKey, setSyncedEvalKey] = useState<string | null>(null);
+  const [displayedRunKey, setDisplayedRunKey] = useState<string | null>(null);
   const [retrySeq, setRetrySeq] = useState(0);
 
   const clientRef = useRef<ShadeGapClient | null>(null);
@@ -136,6 +204,10 @@ export function useShadeGap({
   const initReqIdRef = useRef<number | null>(null);
   const activeRunReqIdRef = useRef<number | null>(null);
   const activeEvalReqIdRef = useRef<number | null>(null);
+  const activeEvalPurposeRef = useRef<'fixed' | 'budget' | null>(null);
+  const expectedBudgetEvalKeyRef = useRef<string | null>(null);
+  const activeSweepReqIdRef = useRef<number | null>(null);
+  const activeSweepKeyRef = useRef<string | null>(null);
   const activeWitnessReqIdRef = useRef<number | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
   const revealTimerRef = useRef<number | null>(null);
@@ -145,33 +217,39 @@ export function useShadeGap({
   const runTokenRef = useRef(0);
   const lastRevealAtRef = useRef(0);
   const cacheRef = useRef<Map<string, CachedRun>>(new Map());
+  const evalCacheRef = useRef<Map<string, CachedEval>>(new Map());
+  const sweepCacheRef = useRef<Map<string, CachedSweep>>(new Map());
   const workerSnapKeyRef = useRef<string | null>(null);
   const lastDisplayedKeyRef = useRef<string | null>(null);
 
-  // Per-run mutable buffers for streaming + caching without losing 3-canopy consistency.
   const runMetaRef = useRef<{
     key: string;
     zone: ZoneId;
     season: SeasonId;
     minutes: number;
     capSec: ShadeGapCapSec;
+    targetBudget: number;
+    excludedEdgeIndices: readonly number[];
     baselineCounts: ShadeGapCounts | null;
     baselineCategories: Record<string, DestinationCategory> | null;
-    categoriesAt3: Record<string, DestinationCategory> | null;
-    countsAt3: ShadeGapCounts | null;
-    primaryBuffer: CanopyChoice[];
-    furtherBuffer: CanopyChoice[];
+    allCanopiesBuffer: CanopyChoice[];
+    topAlternatives: readonly CanopyAlternative[];
+    revealedEdges: number[];
     stoppedReason: OptimizeStoppedReason | null;
     doneReceived: boolean;
   } | null>(null);
   const revealQueueRef = useRef<CanopyChoice[]>([]);
-  const revealedPrimaryCountRef = useRef(0);
+  const revealedCountRef = useRef(0);
   const categoriesRef = useRef<Record<string, DestinationCategory> | null>(null);
   const countsRef = useRef<ShadeGapCounts | null>(null);
 
+  const normalizedExcluded = normalizeEdgeIndices(excluded);
+  const currentRunKey = runCacheKey(zone, season, minutes, capSec, normalizedExcluded);
+
   const paramsRef = useRef({
-    excluded,
+    excluded: normalizedExcluded,
     active,
+    budget,
     zone,
     season,
     minutes,
@@ -181,8 +259,9 @@ export function useShadeGap({
     fixedEdgeIndices,
   });
   paramsRef.current = {
-    excluded,
+    excluded: normalizedExcluded,
     active,
+    budget,
     zone,
     season,
     minutes,
@@ -207,19 +286,43 @@ export function useShadeGap({
     flipTimersRef.current = [];
   }, []);
 
+  const cancelSweep = useCallback((resetVisual = false) => {
+    const client = clientRef.current;
+    if (client && activeSweepReqIdRef.current !== null) {
+      client.cancel(activeSweepReqIdRef.current);
+    }
+    activeSweepReqIdRef.current = null;
+    activeSweepKeyRef.current = null;
+    if (resetVisual) {
+      setSweep(null);
+      setSweepPartialHours([]);
+      setSweepStatus('idle');
+      setSweepProgress(null);
+    }
+  }, []);
+
   const clearRunVisuals = useCallback((nextStatus: ShadeGapStatus) => {
     categoriesRef.current = null;
     countsRef.current = null;
     revealQueueRef.current = [];
-    revealedPrimaryCountRef.current = 0;
+    revealedCountRef.current = 0;
     runMetaRef.current = null;
     setStatus(nextStatus);
     setCounts(null);
     setCategories(null);
+    setAllCanopies([]);
     setPrimaryCanopies([]);
     setFurtherOptions([]);
+    setTopAlternatives([]);
+    setRankingProgress(null);
     setStoppedReason(null);
+    setSyncedEvalKey(null);
+    setDisplayedRunKey(null);
     setWitness(null);
+    setSweep(null);
+    setSweepPartialHours([]);
+    setSweepStatus('idle');
+    setSweepProgress(null);
     activeWitnessReqIdRef.current = null;
   }, []);
 
@@ -231,72 +334,188 @@ export function useShadeGap({
     if (client && activeRunReqIdRef.current !== null) {
       client.cancel(activeRunReqIdRef.current);
     }
+    if (client && activeSweepReqIdRef.current !== null) {
+      client.cancel(activeSweepReqIdRef.current);
+    }
     activeRunReqIdRef.current = null;
     activeEvalReqIdRef.current = null;
+    activeEvalPurposeRef.current = null;
+    expectedBudgetEvalKeyRef.current = null;
+    activeSweepReqIdRef.current = null;
+    activeSweepKeyRef.current = null;
     activeWitnessReqIdRef.current = null;
     revealQueueRef.current = [];
     runMetaRef.current = null;
+    setRankingProgress(null);
   }, [clearTimers]);
 
-  const finishRunIfReady = useCallback((token: number) => {
-    if (runTokenRef.current !== token) return;
-    const meta = runMetaRef.current;
-    if (!meta || !meta.doneReceived) return;
-    if (revealQueueRef.current.length > 0) return;
-    if (flipTimersRef.current.length > 0) return;
+  const sendBudgetEval = useCallback(
+    (
+      evalZone: ZoneId,
+      evalMinutes: number,
+      evalSeason: SeasonId,
+      evalCapSec: ShadeGapCapSec,
+      edgeIndices: readonly number[],
+    ) => {
+      const client = clientRef.current;
+      if (!client || readyZoneRef.current !== evalZone) return;
+      const normEdges = normalizeEdgeIndices(edgeIndices);
+      const eKey = evalCacheKey(evalZone, evalSeason, evalMinutes, evalCapSec, normEdges);
 
-    const finalCounts = meta.countsAt3 ?? countsRef.current;
-    const finalCategories = meta.categoriesAt3 ?? categoriesRef.current;
-    if (finalCounts && finalCategories && meta.stoppedReason) {
-      const entry: CachedRun = {
-        counts: finalCounts,
-        categories: finalCategories,
-        primaryCanopies: [...meta.primaryBuffer],
-        furtherOptions: [...meta.furtherBuffer],
-        stoppedReason: meta.stoppedReason,
-      };
-      cacheRef.current.set(meta.key, entry);
-      setFurtherOptions(entry.furtherOptions);
-      setStoppedReason(entry.stoppedReason);
-      setStatus('ready');
-    }
-  }, []);
-
-  const applyCanopyFlip = useCallback(
-    (canopy: CanopyChoice, token: number) => {
-      if (runTokenRef.current !== token) return;
-      const prevCats = categoriesRef.current;
-      const prevCounts = countsRef.current;
-      const meta = runMetaRef.current;
-      if (!prevCats || !prevCounts || !meta) return;
-
-      const nextCats: Record<string, DestinationCategory> = { ...prevCats };
-      let added = 0;
-      for (const id of canopy.newlyReconnectedIds) {
-        if (nextCats[id] === 'lostToSun') {
-          nextCats[id] = 'reconnected';
-          added++;
-        }
+      if (activeSweepReqIdRef.current !== null) {
+        client.cancel(activeSweepReqIdRef.current);
+        activeSweepReqIdRef.current = null;
+        activeSweepKeyRef.current = null;
+        setSweepStatus('idle');
+        setSweepProgress(null);
       }
-      const nextReconnected = prevCounts.reconnected + added;
-      const nextLost = Math.max(0, prevCounts.lostToSun - added);
-      const nextCounts: ShadeGapCounts = {
-        ...prevCounts,
-        withPrimary: canopy.totalReachable,
-        reconnected: nextReconnected,
-        lostToSun: nextLost,
-      };
 
-      categoriesRef.current = nextCats;
-      countsRef.current = nextCounts;
-      meta.categoriesAt3 = nextCats;
-      meta.countsAt3 = nextCounts;
+      activeEvalPurposeRef.current = 'budget';
+      expectedBudgetEvalKeyRef.current = eKey;
+      setSyncedEvalKey(null);
+      setCounts(null);
+      setCategories(null);
+      setWitness(null);
+      setStatus('updating');
 
-      setCategories(nextCats);
-      setCounts(nextCounts);
+      const reqId = client.evaluate({
+        minutes: evalMinutes,
+        season: evalSeason,
+        capSec: evalCapSec,
+        edgeIndices: normEdges,
+        allowRevisit: false,
+      });
+      activeEvalReqIdRef.current = reqId;
     },
     [],
   );
+
+  const finishRunIfReady = useCallback(
+    (token: number) => {
+      if (runTokenRef.current !== token) return;
+      const meta = runMetaRef.current;
+      if (!meta || !meta.doneReceived) return;
+      if (revealQueueRef.current.length > 0) return;
+      if (flipTimersRef.current.length > 0) return;
+      if (!meta.baselineCounts || !meta.baselineCategories || !meta.stoppedReason) return;
+
+      const entry: CachedRun = {
+        baselineCounts: meta.baselineCounts,
+        baselineCategories: meta.baselineCategories,
+        allCanopies: [...meta.allCanopiesBuffer],
+        topAlternatives: [...meta.topAlternatives],
+        stoppedReason: meta.stoppedReason,
+        excludedEdgeIndices: meta.excludedEdgeIndices,
+      };
+      cacheRef.current.set(meta.key, entry);
+
+      // Cache the exact revealed snapshot if we streamed all revealed canopies.
+      const revealedKey = evalCacheKey(
+        meta.zone,
+        meta.season,
+        meta.minutes,
+        meta.capSec,
+        meta.revealedEdges,
+      );
+      if (countsRef.current && categoriesRef.current) {
+        evalCacheRef.current.set(revealedKey, {
+          counts: countsRef.current,
+          categories: { ...categoriesRef.current },
+        });
+      }
+
+      // Worker witnessSnapshot reflects the first min(3, allCanopies) edges from handleRun.
+      const workerHeldEdges = entry.allCanopies
+        .slice(0, WORKER_WITNESS_MAX_CANOPIES)
+        .map((c) => c.edgeIndex);
+      workerSnapKeyRef.current = evalCacheKey(
+        meta.zone,
+        meta.season,
+        meta.minutes,
+        meta.capSec,
+        workerHeldEdges,
+      );
+
+      setRankingProgress(null);
+      setAllCanopies(entry.allCanopies);
+      setTopAlternatives(entry.topAlternatives);
+      setStoppedReason(entry.stoppedReason);
+      setDisplayedRunKey(meta.key);
+
+      // Reconcile against the current budget (handles both budget changes during streaming and budget 4-5).
+      const liveBudget = paramsRef.current.budget;
+      const targetSlice = entry.allCanopies.slice(0, liveBudget);
+      const targetRest = entry.allCanopies.slice(liveBudget);
+      const targetEvalKey = evalCacheKey(
+        meta.zone,
+        meta.season,
+        meta.minutes,
+        meta.capSec,
+        targetSlice.map((c) => c.edgeIndex),
+      );
+      const now = performance.now();
+
+      if (targetEvalKey === revealedKey && countsRef.current && categoriesRef.current) {
+        setFurtherOptions(targetRest);
+        setSyncedEvalKey(targetEvalKey);
+        setStatus('ready');
+        return;
+      }
+
+      const cachedEval = evalCacheRef.current.get(targetEvalKey);
+      setPrimaryCanopies(targetSlice.map((c) => ({ ...c, revealStartedAt: now, instant: true })));
+      setFurtherOptions(targetRest);
+      if (cachedEval) {
+        countsRef.current = cachedEval.counts;
+        categoriesRef.current = { ...cachedEval.categories };
+        setCounts(cachedEval.counts);
+        setCategories({ ...cachedEval.categories });
+        setSyncedEvalKey(targetEvalKey);
+        setStatus('ready');
+      } else {
+        sendBudgetEval(
+          meta.zone,
+          meta.minutes,
+          meta.season,
+          meta.capSec,
+          targetSlice.map((c) => c.edgeIndex),
+        );
+      }
+    },
+    [sendBudgetEval],
+  );
+
+  const applyCanopyFlip = useCallback((canopy: CanopyChoice, token: number) => {
+    if (runTokenRef.current !== token) return;
+    const prevCats = categoriesRef.current;
+    const prevCounts = countsRef.current;
+    const meta = runMetaRef.current;
+    if (!prevCats || !prevCounts || !meta) return;
+
+    const nextCats: Record<string, DestinationCategory> = { ...prevCats };
+    let added = 0;
+    for (const id of canopy.newlyReconnectedIds) {
+      if (nextCats[id] === 'lostToSun') {
+        nextCats[id] = 'reconnected';
+        added++;
+      }
+    }
+    const nextReconnected = prevCounts.reconnected + added;
+    const nextLost = Math.max(0, prevCounts.lostToSun - added);
+    const nextCounts: ShadeGapCounts = {
+      ...prevCounts,
+      withPrimary: canopy.totalReachable,
+      reconnected: nextReconnected,
+      lostToSun: nextLost,
+    };
+
+    categoriesRef.current = nextCats;
+    countsRef.current = nextCounts;
+    meta.revealedEdges.push(canopy.edgeIndex);
+
+    setCategories(nextCats);
+    setCounts(nextCounts);
+  }, []);
 
   const pumpQueueRef = useRef<(token: number) => void>(() => {});
   pumpQueueRef.current = (token: number) => {
@@ -313,7 +532,7 @@ export function useShadeGap({
     if (reduced) {
       while (revealQueueRef.current.length > 0) {
         const canopy = revealQueueRef.current.shift()!;
-        revealedPrimaryCountRef.current++;
+        revealedCountRef.current++;
         setPrimaryCanopies((prev) => [
           ...prev,
           { ...canopy, revealStartedAt: performance.now(), instant: true },
@@ -326,7 +545,7 @@ export function useShadeGap({
     }
 
     const elapsed = performance.now() - lastRevealAtRef.current;
-    const waitMs = revealedPrimaryCountRef.current === 0 ? 0 : Math.max(0, CANOPY_REVEAL_GAP_MS - elapsed);
+    const waitMs = revealedCountRef.current === 0 ? 0 : Math.max(0, CANOPY_REVEAL_GAP_MS - elapsed);
 
     revealTimerRef.current = window.setTimeout(() => {
       revealTimerRef.current = null;
@@ -339,7 +558,7 @@ export function useShadeGap({
 
       const startedAt = performance.now();
       lastRevealAtRef.current = startedAt;
-      revealedPrimaryCountRef.current++;
+      revealedCountRef.current++;
       setPrimaryCanopies((prev) => [
         ...prev,
         { ...canopy, revealStartedAt: startedAt, instant: false },
@@ -359,23 +578,51 @@ export function useShadeGap({
   };
 
   const applyCachedEntry = useCallback(
-    (entry: CachedRun, key: string) => {
+    (
+      entry: CachedRun,
+      key: string,
+      targetZone: ZoneId,
+      targetSeason: SeasonId,
+      targetMinutes: number,
+      targetCap: ShadeGapCapSec,
+      targetBudget: number,
+    ) => {
       lastDisplayedKeyRef.current = key;
       const now = performance.now();
-      const catsCopy = { ...entry.categories };
-      categoriesRef.current = catsCopy;
-      countsRef.current = entry.counts;
+      const slice = entry.allCanopies.slice(0, targetBudget);
+      const rest = entry.allCanopies.slice(targetBudget);
+      const sliceEdges = slice.map((c) => c.edgeIndex);
+      const eKey = evalCacheKey(targetZone, targetSeason, targetMinutes, targetCap, sliceEdges);
+
       setErrorMessage(null);
-      setStatus('ready');
-      setCounts(entry.counts);
-      setCategories(catsCopy);
-      setPrimaryCanopies(
-        entry.primaryCanopies.map((c) => ({ ...c, revealStartedAt: now, instant: true })),
-      );
-      setFurtherOptions(entry.furtherOptions);
+      setRankingProgress(null);
+      setAllCanopies(entry.allCanopies);
+      setPrimaryCanopies(slice.map((c) => ({ ...c, revealStartedAt: now, instant: true })));
+      setFurtherOptions(rest);
+      setTopAlternatives(entry.topAlternatives);
       setStoppedReason(entry.stoppedReason);
+      setDisplayedRunKey(key);
+
+      const cachedEval =
+        slice.length === 0
+          ? { counts: entry.baselineCounts, categories: entry.baselineCategories }
+          : evalCacheRef.current.get(eKey);
+
+      if (cachedEval) {
+        const catsCopy = { ...cachedEval.categories };
+        categoriesRef.current = catsCopy;
+        countsRef.current = cachedEval.counts;
+        setCounts(cachedEval.counts);
+        setCategories(catsCopy);
+        setSyncedEvalKey(eKey);
+        setStatus('ready');
+      } else {
+        categoriesRef.current = null;
+        countsRef.current = null;
+        sendBudgetEval(targetZone, targetMinutes, targetSeason, targetCap, sliceEdges);
+      }
     },
-    [],
+    [sendBudgetEval],
   );
 
   const startWorkerRun = useCallback(
@@ -383,15 +630,18 @@ export function useShadeGap({
       const client = clientRef.current;
       if (!client || readyZoneRef.current !== targetZone) return;
 
-      const key = cacheKey(targetZone, targetSeason, targetMinutes, targetCap, paramsRef.current.excluded);
+      const normExcl = paramsRef.current.excluded;
+      const targetBudget = paramsRef.current.budget;
+      const key = runCacheKey(targetZone, targetSeason, targetMinutes, targetCap, normExcl);
       const cached = cacheRef.current.get(key);
       if (cached) {
-        applyCachedEntry(cached, key);
+        applyCachedEntry(cached, key, targetZone, targetSeason, targetMinutes, targetCap, targetBudget);
         return;
       }
 
       runTokenRef.current++;
       clearTimers();
+      cancelSweep(true);
       clearRunVisuals('updating');
       setErrorMessage(null);
       lastDisplayedKeyRef.current = key;
@@ -403,7 +653,7 @@ export function useShadeGap({
         minCanopyM: DEFAULT_MIN_CANOPY_M,
         maxCanopies: DEFAULT_MAX_CANOPIES,
         allowRevisit: false,
-        excludedEdgeIndices: paramsRef.current.excluded,
+        excludedEdgeIndices: normExcl,
       });
       activeRunReqIdRef.current = reqId;
       runMetaRef.current = {
@@ -412,17 +662,18 @@ export function useShadeGap({
         season: targetSeason,
         minutes: targetMinutes,
         capSec: targetCap,
+        targetBudget,
+        excludedEdgeIndices: normExcl,
         baselineCounts: null,
         baselineCategories: null,
-        categoriesAt3: null,
-        countsAt3: null,
-        primaryBuffer: [],
-        furtherBuffer: [],
+        allCanopiesBuffer: [],
+        topAlternatives: [],
+        revealedEdges: [],
         stoppedReason: null,
         doneReceived: false,
       };
     },
-    [applyCachedEntry, clearRunVisuals, clearTimers],
+    [applyCachedEntry, cancelSweep, clearRunVisuals, clearTimers],
   );
 
   const handleWorkerMessage = useCallback(
@@ -445,17 +696,33 @@ export function useShadeGap({
         if (msg.requestId === activeRunReqIdRef.current) {
           activeRunReqIdRef.current = null;
           clearTimers();
+          setRankingProgress(null);
           setErrorMessage(msg.message || 'Shade Gap calculation failed.');
           setStatus('error');
           return;
         }
         if (msg.requestId === activeEvalReqIdRef.current) {
+          const purpose = activeEvalPurposeRef.current;
           activeEvalReqIdRef.current = null;
+          activeEvalPurposeRef.current = null;
+          expectedBudgetEvalKeyRef.current = null;
           const cb = evalSettledCbRef.current;
           evalSettledCbRef.current = null;
-          setErrorMessage(msg.message || 'Couldn’t evaluate fixed canopies at this hour.');
+          setErrorMessage(
+            msg.message ||
+              (purpose === 'fixed'
+                ? 'Couldn’t evaluate fixed canopies at this hour.'
+                : 'Couldn’t evaluate this canopy budget.'),
+          );
           setStatus('error');
           cb?.();
+          return;
+        }
+        if (msg.requestId === activeSweepReqIdRef.current) {
+          activeSweepReqIdRef.current = null;
+          activeSweepKeyRef.current = null;
+          setSweepStatus('error');
+          setSweepProgress(null);
           return;
         }
         if (msg.requestId === activeWitnessReqIdRef.current) {
@@ -499,15 +766,27 @@ export function useShadeGap({
         };
         const baseCats: Record<string, DestinationCategory> = { ...msg.categories };
         meta.baselineCounts = baseCounts;
-        meta.baselineCategories = baseCats;
-        meta.countsAt3 = baseCounts;
-        meta.categoriesAt3 = baseCats;
+        meta.baselineCategories = { ...baseCats };
         categoriesRef.current = baseCats;
         countsRef.current = baseCounts;
-        workerSnapKeyRef.current = snapshotKey(meta.zone, meta.season, meta.minutes, meta.capSec, []);
+
+        const zeroKey = evalCacheKey(meta.zone, meta.season, meta.minutes, meta.capSec, []);
+        evalCacheRef.current.set(zeroKey, { counts: baseCounts, categories: { ...baseCats } });
+        workerSnapKeyRef.current = zeroKey;
         setStatus('streaming');
         setCounts(baseCounts);
         setCategories(baseCats);
+        return;
+      }
+
+      if (msg.type === 'progress') {
+        if (msg.requestId !== activeRunReqIdRef.current) return;
+        if (msg.progress.ranking) {
+          setRankingProgress({
+            checked: msg.progress.checked,
+            total: msg.progress.totalCandidates,
+          });
+        }
         return;
       }
 
@@ -516,19 +795,21 @@ export function useShadeGap({
         const meta = runMetaRef.current;
         if (!meta) return;
 
-        if (meta.primaryBuffer.length < PRIMARY_CANOPY_COUNT) {
-          meta.primaryBuffer.push(msg.canopy);
-          workerSnapKeyRef.current = snapshotKey(
-            meta.zone,
-            meta.season,
-            meta.minutes,
-            meta.capSec,
-            meta.primaryBuffer.map((c) => c.edgeIndex),
-          );
+        meta.allCanopiesBuffer.push(msg.canopy);
+        const heldEdges = meta.allCanopiesBuffer
+          .slice(0, WORKER_WITNESS_MAX_CANOPIES)
+          .map((c) => c.edgeIndex);
+        workerSnapKeyRef.current = evalCacheKey(
+          meta.zone,
+          meta.season,
+          meta.minutes,
+          meta.capSec,
+          heldEdges,
+        );
+
+        if (meta.allCanopiesBuffer.length <= meta.targetBudget) {
           revealQueueRef.current.push(msg.canopy);
           pumpQueueRef.current(runTokenRef.current);
-        } else {
-          meta.furtherBuffer.push(msg.canopy);
         }
         return;
       }
@@ -538,15 +819,15 @@ export function useShadeGap({
         activeRunReqIdRef.current = null;
         const meta = runMetaRef.current;
         if (!meta) return;
+        meta.topAlternatives = msg.topAlternatives;
         meta.stoppedReason = msg.stoppedReason;
         meta.doneReceived = true;
+        setRankingProgress(null);
         finishRunIfReady(runTokenRef.current);
         return;
       }
 
       if (msg.type === 'evaluate') {
-        if (msg.requestId !== activeEvalReqIdRef.current) return;
-        activeEvalReqIdRef.current = null;
         const p = paramsRef.current;
         const nextCounts: ShadeGapCounts = {
           noCap: msg.noCapCount,
@@ -558,19 +839,72 @@ export function useShadeGap({
           tooFar: msg.tooFarCount,
           notCounted: msg.notCountedCount,
           totalDestinations:
-            msg.baselineCount + msg.lostToSunCount + msg.reconnectedCount + msg.tooFarCount + msg.notCountedCount,
+            msg.baselineCount +
+            msg.lostToSunCount +
+            msg.reconnectedCount +
+            msg.tooFarCount +
+            msg.notCountedCount,
         };
         const nextCats: Record<string, DestinationCategory> = { ...msg.categories };
+        const respKey = evalCacheKey(
+          p.zone,
+          msg.season,
+          msg.minutes,
+          msg.capSec,
+          msg.edgeIndices,
+        );
+        evalCacheRef.current.set(respKey, { counts: nextCounts, categories: { ...nextCats } });
+        workerSnapKeyRef.current = respKey;
+
+        if (msg.requestId !== activeEvalReqIdRef.current) return;
+        const purpose = activeEvalPurposeRef.current;
+        const expectedBudgetKey = expectedBudgetEvalKeyRef.current;
+        activeEvalReqIdRef.current = null;
+        activeEvalPurposeRef.current = null;
+        expectedBudgetEvalKeyRef.current = null;
+
+        if (purpose === 'budget' && expectedBudgetKey !== null && respKey !== expectedBudgetKey) {
+          return;
+        }
+
         categoriesRef.current = nextCats;
         countsRef.current = nextCounts;
-        workerSnapKeyRef.current = snapshotKey(p.zone, msg.season, msg.minutes, msg.capSec, msg.edgeIndices);
         setErrorMessage(null);
         setCounts(nextCounts);
         setCategories(nextCats);
+        setSyncedEvalKey(respKey);
         setStatus('ready');
         const cb = evalSettledCbRef.current;
         evalSettledCbRef.current = null;
         cb?.();
+        return;
+      }
+
+      if (msg.type === 'sweepProgress') {
+        if (msg.requestId !== activeSweepReqIdRef.current) return;
+        setSweepProgress({ completed: msg.completed, total: msg.total });
+        setSweepPartialHours((prev) => [...prev, msg.hour]);
+        return;
+      }
+
+      if (msg.type === 'sweepDay') {
+        if (msg.requestId !== activeSweepReqIdRef.current) return;
+        const key = activeSweepKeyRef.current;
+        activeSweepReqIdRef.current = null;
+        activeSweepKeyRef.current = null;
+        const cached: CachedSweep = {
+          season: msg.season,
+          capSec: msg.capSec,
+          edgeIndices: normalizeEdgeIndices(msg.edgeIndices),
+          hours: msg.hours,
+        };
+        if (key) {
+          sweepCacheRef.current.set(key, cached);
+        }
+        setSweep(cached);
+        setSweepPartialHours(msg.hours);
+        setSweepStatus('ready');
+        setSweepProgress(null);
         return;
       }
 
@@ -624,36 +958,69 @@ export function useShadeGap({
     initReqIdRef.current = reqId;
   }, [active, zone, retrySeq, cancelAll, clearRunVisuals]);
 
-  // Trigger run on parameter change with immediate cancel + neutral state + 250 ms debounce.
+  const excludedKey = normalizedExcluded.join(',');
+
+  // Trigger run on scenario change with immediate cancel + neutral state + 250 ms debounce.
   useEffect(() => {
     if (!active || fixedEvalActive) return;
     if (readyZoneRef.current !== zone) return;
 
-    const key = cacheKey(zone, season, minutes, capSec, excluded);
-    const cached = cacheRef.current.get(key);
+    const cached = cacheRef.current.get(currentRunKey);
     if (cached) {
-      if (lastDisplayedKeyRef.current !== key || status === 'idle' || status === 'initializing') {
+      if (
+        lastDisplayedKeyRef.current !== currentRunKey ||
+        displayedRunKey !== currentRunKey ||
+        status === 'idle' ||
+        status === 'initializing'
+      ) {
         cancelAll();
-        applyCachedEntry(cached, key);
+        cancelSweep(true);
+        applyCachedEntry(
+          cached,
+          currentRunKey,
+          zone,
+          season,
+          minutes,
+          capSec,
+          paramsRef.current.budget,
+        );
       }
       return;
     }
 
-    if (lastDisplayedKeyRef.current === key && (activeRunReqIdRef.current !== null || status === 'updating')) {
+    if (
+      lastDisplayedKeyRef.current === currentRunKey &&
+      (activeRunReqIdRef.current !== null || status === 'updating' || status === 'streaming')
+    ) {
       return;
     }
 
-    // Immediate cancellation, neutral buildings, "Updating" label.
     cancelAll();
     clearRunVisuals('updating');
     setErrorMessage(null);
-    lastDisplayedKeyRef.current = key;
+    lastDisplayedKeyRef.current = currentRunKey;
 
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
       startWorkerRun(zone, season, minutes, capSec);
     }, DEBOUNCE_MS);
-  }, [active, zone, season, minutes, capSec, fixedEvalActive, cancelAll, clearRunVisuals, applyCachedEntry, startWorkerRun, status, excluded]);
+  }, [
+    active,
+    zone,
+    season,
+    minutes,
+    capSec,
+    excludedKey,
+    currentRunKey,
+    fixedEvalActive,
+    displayedRunKey,
+    status,
+    cancelAll,
+    cancelSweep,
+    clearRunVisuals,
+    applyCachedEntry,
+    startWorkerRun,
+  ]);
 
   const flushNow = useCallback(() => {
     const p = paramsRef.current;
@@ -666,6 +1033,132 @@ export function useShadeGap({
     }
   }, [startWorkerRun]);
 
+  // Slice cached canopies whenever budget 1-5 changes, keeping counts/map/delta strictly in sync.
+  useEffect(() => {
+    if (!active || fixedEvalActive) return;
+    if (displayedRunKey !== currentRunKey) return;
+    if (activeRunReqIdRef.current !== null || activeEvalReqIdRef.current !== null) return;
+    if (status !== 'ready') return;
+
+    const entry = cacheRef.current.get(currentRunKey);
+    if (!entry) return;
+    const slice = entry.allCanopies.slice(0, budget);
+    const rest = entry.allCanopies.slice(budget);
+    const sliceEdges = slice.map((c) => c.edgeIndex);
+    const expectedKey = evalCacheKey(zone, season, minutes, capSec, sliceEdges);
+    const shownMatchesSlice = sameSortedEdges(
+      primaryCanopies.map((c) => c.edgeIndex),
+      sliceEdges,
+    );
+
+    if (shownMatchesSlice && syncedEvalKey === expectedKey) return;
+
+    const now = performance.now();
+    setPrimaryCanopies(slice.map((c) => ({ ...c, revealStartedAt: now, instant: true })));
+    setFurtherOptions(rest);
+    setWitness(null);
+
+    const cachedEval =
+      slice.length === 0
+        ? { counts: entry.baselineCounts, categories: entry.baselineCategories }
+        : evalCacheRef.current.get(expectedKey);
+    if (cachedEval) {
+      const catsCopy = { ...cachedEval.categories };
+      countsRef.current = cachedEval.counts;
+      categoriesRef.current = catsCopy;
+      setCounts(cachedEval.counts);
+      setCategories(catsCopy);
+      setSyncedEvalKey(expectedKey);
+    } else {
+      countsRef.current = null;
+      categoriesRef.current = null;
+      sendBudgetEval(zone, minutes, season, capSec, sliceEdges);
+    }
+  }, [
+    active,
+    fixedEvalActive,
+    displayedRunKey,
+    currentRunKey,
+    status,
+    budget,
+    zone,
+    season,
+    minutes,
+    capSec,
+    primaryCanopies,
+    syncedEvalKey,
+    sendBudgetEval,
+  ]);
+
+  // Queue the 6-hour sweepDay strictly AFTER done + reveal + any budget evaluate settle.
+  useEffect(() => {
+    if (!active || fixedEvalActive) {
+      cancelSweep(false);
+      return;
+    }
+    if (status !== 'ready' || displayedRunKey !== currentRunKey) return;
+    if (readyZoneRef.current !== zone) return;
+    if (activeRunReqIdRef.current !== null || activeEvalReqIdRef.current !== null) return;
+    if (revealQueueRef.current.length > 0 || flipTimersRef.current.length > 0) return;
+
+    const entry = cacheRef.current.get(currentRunKey);
+    if (!entry) return;
+    const sliceEdges = normalizeEdgeIndices(
+      entry.allCanopies.slice(0, budget).map((c) => c.edgeIndex),
+    );
+    const expectedEval = evalCacheKey(zone, season, minutes, capSec, sliceEdges);
+    if (syncedEvalKey !== expectedEval) return;
+
+    const sKey = sweepCacheKey(zone, season, capSec, sliceEdges);
+    const cachedSweep = sweepCacheRef.current.get(sKey);
+    if (cachedSweep) {
+      if (activeSweepReqIdRef.current !== null) {
+        cancelSweep(false);
+      }
+      if (sweep !== cachedSweep || sweepStatus !== 'ready') {
+        setSweep(cachedSweep);
+        setSweepPartialHours(cachedSweep.hours);
+        setSweepStatus('ready');
+        setSweepProgress(null);
+      }
+      return;
+    }
+
+    if (activeSweepReqIdRef.current !== null && activeSweepKeyRef.current === sKey) {
+      return;
+    }
+
+    const client = clientRef.current;
+    if (!client) return;
+    cancelSweep(true);
+    activeSweepKeyRef.current = sKey;
+    setSweepStatus('running');
+    setSweepPartialHours([]);
+    setSweepProgress({ completed: 0, total: 6 });
+    const reqId = client.sweepDay({
+      season,
+      capSec,
+      edgeIndices: sliceEdges,
+      allowRevisit: false,
+    });
+    activeSweepReqIdRef.current = reqId;
+  }, [
+    active,
+    fixedEvalActive,
+    status,
+    displayedRunKey,
+    currentRunKey,
+    zone,
+    season,
+    minutes,
+    capSec,
+    budget,
+    syncedEvalKey,
+    sweep,
+    sweepStatus,
+    cancelSweep,
+  ]);
+
   // Handle witness lookup whenever selectedBuildingId changes.
   useEffect(() => {
     if (!active || !selectedBuildingId) {
@@ -676,12 +1169,18 @@ export function useShadeGap({
     const client = clientRef.current;
     if (!client || readyZoneRef.current !== zone) return;
 
-    const activeEdges = fixedEvalActive
-      ? fixedEdgeIndices
-      : primaryCanopies.map((c) => c.edgeIndex);
-    const expectedSnap = snapshotKey(zone, season, minutes, capSec, activeEdges);
+    const activeEdges = normalizeEdgeIndices(
+      fixedEvalActive ? fixedEdgeIndices : primaryCanopies.map((c) => c.edgeIndex),
+    );
+    const expectedSnap = evalCacheKey(zone, season, minutes, capSec, activeEdges);
     if (workerSnapKeyRef.current !== expectedSnap) {
-      // Worker holds another cached run's snapshot; sync it FIFO before witness lookup.
+      // Sync worker witnessSnapshot FIFO before witness lookup.
+      if (activeSweepReqIdRef.current !== null) {
+        activeSweepReqIdRef.current = null;
+        activeSweepKeyRef.current = null;
+        setSweepStatus('idle');
+        setSweepProgress(null);
+      }
       client.evaluate({
         minutes,
         season,
@@ -702,7 +1201,17 @@ export function useShadeGap({
       after: null,
       receivedAt: performance.now(),
     });
-  }, [active, selectedBuildingId, zone, season, minutes, capSec, fixedEvalActive, fixedEdgeIndices, primaryCanopies]);
+  }, [
+    active,
+    selectedBuildingId,
+    zone,
+    season,
+    minutes,
+    capSec,
+    fixedEvalActive,
+    fixedEdgeIndices,
+    primaryCanopies,
+  ]);
 
   const evaluateFixed = useCallback(
     (
@@ -725,14 +1234,24 @@ export function useShadeGap({
         client.cancel(activeRunReqIdRef.current);
         activeRunReqIdRef.current = null;
       }
+      if (activeSweepReqIdRef.current !== null) {
+        client.cancel(activeSweepReqIdRef.current);
+        activeSweepReqIdRef.current = null;
+        activeSweepKeyRef.current = null;
+        setSweepStatus('idle');
+        setSweepProgress(null);
+      }
       runTokenRef.current++;
+      setRankingProgress(null);
+      activeEvalPurposeRef.current = 'fixed';
+      expectedBudgetEvalKeyRef.current = null;
       evalSettledCbRef.current = onSettled;
       setStatus('updating');
       const reqId = client.evaluate({
         minutes: evalMinutes,
         season: evalSeason,
         capSec: evalCapSec,
-        edgeIndices,
+        edgeIndices: normalizeEdgeIndices(edgeIndices),
         allowRevisit: false,
       });
       activeEvalReqIdRef.current = reqId;
@@ -748,37 +1267,56 @@ export function useShadeGap({
     setRetrySeq((prev) => prev + 1);
   }, []);
 
-  // Slice the computed canopies to the budget, then recolour the map for that slice.
-  useEffect(() => {
-    if (!active || fixedEvalActive || status !== 'ready') return;
-    const entry = cacheRef.current.get(lastDisplayedKeyRef.current ?? '');
-    if (!entry) return;
-    const all = [...entry.primaryCanopies, ...entry.furtherOptions];
-    const slice = all.slice(0, budget);
-    const ids = (list: readonly CanopyChoice[]) => list.map((c) => c.edgeIndex).join(',');
-    const shown = countsRef.current === entry.counts ? entry.primaryCanopies : primaryCanopies;
-    if (ids(slice) === ids(shown)) return;
-    const now = performance.now();
-    setPrimaryCanopies(slice.map((c) => ({ ...c, revealStartedAt: now, instant: true })));
-    setFurtherOptions(all.slice(budget));
-    evaluateFixed(minutes, season, capSec, slice.map((c) => c.edgeIndex), () => {});
-  }, [active, fixedEvalActive, status, budget, primaryCanopies, minutes, season, capSec, evaluateFixed]);
+  const expectedSliceEdges = normalizeEdgeIndices(
+    allCanopies.slice(0, budget).map((c) => c.edgeIndex),
+  );
+  const expectedSliceEvalKey = evalCacheKey(zone, season, minutes, capSec, expectedSliceEdges);
+  const isSyncing =
+    !fixedEvalActive &&
+    (displayedRunKey !== currentRunKey ||
+      syncedEvalKey !== expectedSliceEvalKey ||
+      activeEvalReqIdRef.current !== null ||
+      activeRunReqIdRef.current !== null);
+
+  const openRun = cacheRef.current.get(runCacheKey(zone, season, minutes, capSec, []));
+  const unconstrainedCanopies = openRun ? openRun.allCanopies : undefined;
 
   let delta: number | null = null;
-  const open = cacheRef.current.get(cacheKey(zone, season, minutes, capSec));
-  if (excluded.length > 0 && status === 'ready' && !fixedEvalActive && counts && open) {
-    const best = [...open.primaryCanopies, ...open.furtherOptions].slice(0, budget);
-    delta = counts.withPrimary - (best[best.length - 1]?.totalReachable ?? open.counts.baseline);
+  if (
+    normalizedExcluded.length > 0 &&
+    status === 'ready' &&
+    !fixedEvalActive &&
+    !isSyncing &&
+    counts &&
+    openRun &&
+    displayedRunKey === currentRunKey
+  ) {
+    delta = compareAtBudget(
+      allCanopies,
+      openRun.allCanopies,
+      openRun.baselineCounts.baseline,
+      budget,
+    ).delta;
   }
 
   return {
-    delta,
     status,
+    isSyncing,
+    delta,
     errorMessage,
     counts,
     categories,
+    allCanopies,
     primaryCanopies,
     furtherOptions,
+    topAlternatives,
+    unconstrainedCanopies,
+    rankingProgress,
+    sweep,
+    sweepHours: sweepStatus === 'running' ? sweepPartialHours : (sweep?.hours ?? []),
+    sweepStatus,
+    sweepProgress,
+    displayedScenarioKey: displayedRunKey,
     witness,
     stoppedReason,
     retry,

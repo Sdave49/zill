@@ -4,6 +4,7 @@ import type {
   CanopyAlternative,
   CanopyChoice,
   DestinationCategory,
+  OptimizeProgress,
   OptimizeStoppedReason,
   ShadeGapCapSec,
   WitnessPath,
@@ -93,6 +94,12 @@ export interface CanopyResponse {
   readonly reconnectedCount: number;
 }
 
+export interface ProgressResponse {
+  readonly type: 'progress';
+  readonly requestId: number;
+  readonly progress: OptimizeProgress;
+}
+
 export interface DoneResponse {
   readonly type: 'done';
   readonly requestId: number;
@@ -169,6 +176,7 @@ export interface ErrorResponse {
 export type ShadeGapResponse =
   | ReadyResponse
   | BaselineResponse
+  | ProgressResponse
   | CanopyResponse
   | DoneResponse
   | EvaluateResponse

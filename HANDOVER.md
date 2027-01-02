@@ -2,6 +2,33 @@
 
 Phase records, newest first.
 
+## Shade Gap Step 4 Finish: Planner Workbench UI, layers, chart, links, exports, docs & QA (2027-01-02)
+- Base: `13c63c5` on `feat/shade-gap` (Phase 1 `7599232` + Phase 2a `13c63c5`; never merged or pushed to `master`)
+- typecheck / guardrails / build: pass / pass / pass (built in 1.73 s)
+- Bundle JS: `index-D4BlNOu_.js` 1,428,930 B + `shadeGap.worker-BFqeM9CW.js` 28,999 B = 1,457,929 B (limit 1,600,000 B; 142,071 B remaining)
+- Tests: 98/98 in 17 files (`npm run verify` exit 0, Vitest duration 13.80 s; `npm run fieldcheck` exit 0, 4/8 = 50.0% unchanged)
+- Data: marina 1,426,731 B (1,051 buildings, 9,891 nodes, 10,449 edges, 62.23% default heights)
+        downtown 1,497,615 B (1,040 buildings, 9,144 nodes, 9,798 edges, 53.46% default heights)
+        hubs 2,713 B (8/8 verified hubs) — all unchanged
+- Engine timing: 6,400-node grid search 77.44 ms in final `npm run verify` (limit 150 ms)
+- Definition of Done:
+  - Phase 2a rough edges fixed (`normalizeEdgeIndices` in `handleBlock` & cache/eval/sweep keys; strict budget `1–5` sync across `counts.withPrimary`, `delta` via `compareAtBudget`, map colors, and witness snapshot with async `evaluate` guard; mobile row `items-center` for 44 px `×`; marginal `buildings / 100 m` on every active row + `Total` metres; `progress.ranking` forwarded only when `ranking: true` to preserve frozen `shadeGapSession.test.ts` assertion and surfaced in updating indicator; `×` disabled/guarded while Play Day fixed lock is active; pinned ledger headline inside `max-h-[244px]` so default Marina has 0 overflow and `84.4%` uncovered canvas): pass
+  - Remaining Phase 1 APIs wired (`zill-sg-blocked` dashed muted-slate layer + non-color legend cue adapted on Satellite; `Runner-ups` toggle off by default with dotted `topAlternatives` + `#4–#5`, hover tooltip, and quiet `< 5` note; 6-hour `StressChart` queued strictly after `done` / budget `evaluate` inside desktop `TimeBar` and expanded mobile sheet, flagging Downtown `08:00*` assumed hours; `scenarioUrl.ts` boot clamp `390..1110`, `history.replaceState` sync, `Copy link`/`Copied`; `exportPlan.ts` hairline `GeoJSON`/`CSV`/`Brief` Blob downloads disabled when not ready/mismatched/fixed-locked): pass
+  - Exact defaults & planner results verified in Playwright Chromium: Marina `136 / 70 / 94` (`94.8 m`), budget `1` `82`, budget `5` `106`, Canopy #1 (`#5938`) blocked `136 / 70 / 96` (`+2` buildings vs. open plan, `101.9 m`), `17:30` fixed `136 / 125 / 131` (`×` disabled), Downtown `73 / 55 / 68` (`89.6 m`), Downtown `08:00` `13 / 13 / 13` (`2,715` assumed closed indoor-ac segments): pass
+  - Downloads verified: `zill-marina-1300-180s.geojson` (19,563 B, `FeatureCollection`, 6 sweep hours, 3 selected + 5 alternative; blocked export `deltaVsUnconstrained: 2`, 1 excluded), `.csv` (3,247 B, 37 rows), `.html` (3,745 B, `136 → 70 → 94`, zero `http`/`<script`): pass
+  - URL reload round-trip verified: `#sg=downtown,winter,200,90,5,469.447.469` -> `#sg=downtown,winter,390,90,5,447.469` (`06:30`, `2 blocked`, preserved across `page.reload()`): pass
+  - 14 screenshots captured & inspected in `docs/screenshots/step4/` (`0` console errors, `0` page errors): desktop Shade Gap `blur=3`, `84.4%` uncovered, ledger `244 px` (`0 px` overflow default); Route `d2` `blur=2`, `0` overflow; `#F7F5F0` offline fallback (`rgb(247, 245, 240)` + banner); mobile collapsed `73.93%` open / `0 px` horiz overflow; mobile expanded `22/22` buttons `>= 44 px` / `rowAlign: center` / `0 px` horiz overflow: pass
+  - Docs updated (`README.md`, `docs/DEMO.md`, `docs/AI_USE.md`, `HANDOVER.md`): pass
+  - Frozen files (`docs/SPEC.md`, `src/types/geo.ts`, `scripts/check-guardrails.mjs`, `.agents/`, `public/data/`, `docs/FIELD_CHECK.md`, existing tests) untouched; zero new dependencies: pass
+- Deviations from SPEC:
+  - `shadeGap.session.ts` forwards `event.kind === 'progress'` only when `event.progress.ranking === true` so existing frozen assertion `shadeGapSession.test.ts` (`['baseline', 'cancelled']` on 30-branch round-1 progress) remains untouched and passing.
+  - Desktop `StressChart` sits inside `TimeBar` (72 px tall) between `SunSlider` and `Sun limit`, adding 0 px of extra canvas coverage.
+  - `ShadeGapLedger` pins its 3-cell headline outside the scrolling inner container (`max-h-[244px]`) so scrolling budget `5` or blocked deltas never clips headline numbers.
+- Needs the owner:
+  - Physical phone hardware testing and manual visual hover check of runner-up tooltips (Playwright verified source/layer wiring and toggle state at district zoom).
+  - Unverified live Vercel deployment for `feat/shade-gap` (local preview only in this step).
+- Next: Owner review / PR decision for `feat/shade-gap`.
+
 ## Shade Gap Step 3: Verification, step2 re-capture, and submission docs (2027-01-02)
 - Base kept: `a32ce92` (Step 2.5 on `feat/shade-gap`, confirmed by owner — no source/shader/geometry edits; `src/` and `public/data/` unchanged)
 - Branch: `feat/shade-gap` (not merged or pushed to `master`)

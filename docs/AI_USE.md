@@ -10,9 +10,9 @@ assistants. **AI coding assistants wrote the application code (`src/`), extracti
 
 | Tool | Role |
 |---|---|
-| **Antigravity** | Built Phases 1–6 (extraction pipeline `scripts/extract-osm.mjs`, pure shadow/routing engine, MapLibre UI, tests, submission docs, Playwright QA), selected the 8 Wikimedia Commons photos and proposed initial sun/shade labels from thumbnails during Phase 6, and executed Shade Gap **Step 3** (verification, `docs/screenshots/step2/` re-capture, and final submission doc rewrite around Shade Gap). |
+| **Antigravity** | Built Phases 1–6 (extraction pipeline `scripts/extract-osm.mjs`, pure shadow/routing engine, MapLibre UI, tests, submission docs, Playwright QA), selected the 8 Wikimedia Commons photos and proposed initial sun/shade labels from thumbnails during Phase 6, executed Shade Gap **Step 3** (verification, `docs/screenshots/step2/` re-capture, and doc rewrite), and executed **Step 4 Finish** (Phase 2a rough-edge fixes, budget/worker/sweep sync, blocked & runner-up map layers, 6-hour stress chart, share links, plan exports, `docs/screenshots/step4/` Playwright QA, and doc updates). |
 | **Claude** | Authored the specification (`docs/SPEC.md`, `docs/UI_BLUEPRINT.md`) and guardrails; conducted **Checkpoint A** (engine audit: cap-ladder retry gap, snap-open handling, half-open ray/wall intersection, heuristic slack constant, preset ordering) and **Checkpoint B** (submission audit: regression checks, raw audit/fieldcheck cross-check, RTA and Wen et al. 2025 citation checks, screenshot inspection); caught the **Shade Gap double-back revisit bug** (`136/76/103` → `136/70/94` with `allowRevisit: false` in `src/engine/shadeGap/reach.ts`). |
-| **AI coding assistant (Shade Gap Steps 1–2.5)** | Implemented **Shade Gap Step 1** (engine reach, greedy whole-edge optimizer, Web Worker, `docs/SHADE_GAP_DIAGNOSTICS.md`), **Step 2** (Shade Gap UI ledger, witness view, Positron paint overrides, time-of-day theme, Play Day), and **Step 2.5** (1-decimal canopy rounding reconciliation, occlusion-minimizing witness camera angle, smooth first-paint ground plane, procedural facade textures + solid roof caps, contact-AO collars, filmic lighting, louvered canopies, subtle grain/vignette, and `Orbit` toggle). |
+| **AI coding assistant (Shade Gap Steps 1–2.5 & Step 4 Phase 1–2a)** | Implemented **Shade Gap Step 1** (engine reach, greedy whole-edge optimizer, Web Worker, `docs/SHADE_GAP_DIAGNOSTICS.md`), **Step 2** (Shade Gap UI ledger, witness view, Positron paint overrides, time-of-day theme, Play Day), **Step 2.5** (1-decimal canopy rounding reconciliation, occlusion-minimizing witness camera angle, smooth first-paint ground plane, procedural facade textures + solid roof caps, contact-AO collars, filmic lighting, louvered canopies, subtle grain/vignette, and `Orbit` toggle), **Step 4 Phase 1** (`7599232`: exclusions, 6-hour sweep, scenario URL, plan exports, 20 new tests), and **Step 4 Phase 2a** (`13c63c5`: `1–5` budget stepper and corridor block/reset). |
 | **Gemini** | Looked up Dubai Marina Mall opening hours (`dubaimarinamall.com`) and sourced tower heights (Burj Khalifa, Address Residences Dubai Opera, The Lofts). |
 
 ## Field-photo labelling
@@ -47,8 +47,10 @@ or replaced after seeing the engine's prediction.
 - **Antigravity:** resolved the two RTA Google Maps redirect URLs programmatically, checked OSM
   `building:part` overlaps against cached Overpass data, queried the Wikimedia Commons API and EXIF
   metadata, ran `npm run verify` / `audit` / `fieldcheck`, cross-checked exact engine metrics
-  (`136/70/94`, `94.8 m`, `17:30` fixed `136/125/131`, `73/55/68`, `89.6 m`), and captured/inspected
-  screenshots in Playwright Chromium at `1440×900` and `390×844`.
+  (`136/70/94`, `94.8 m`, budget `1` `82` / `5` `106`, Marina block-#1 `136/70/96` `+2`, `17:30`
+  fixed `136/125/131`, Downtown `73/55/68`, `89.6 m`, `08:00` `13/13/13`), validated URL
+  clamping/reload round-trip and exported GeoJSON/CSV/HTML files, and captured/inspected screenshots
+  in Playwright Chromium at `1440×900` and `390×844` (`docs/screenshots/step4/`).
 - **Claude (Checkpoint A, Checkpoint B, and Shade Gap audit):** ran attack/regression tests on the
   engine, caught the double-back revisit issue (`136/76/103` → `136/70/94`), cross-checked docs
   against raw test output, verified RTA rest-area counts and the Wen et al. (2025) study via

@@ -43,12 +43,16 @@ import {
 import {
   buildCanopyGeoJson,
   SG_CLICKABLE_BUILDING_LAYERS,
+  SG_LAYER_IDS,
   SG_SOURCE_IDS,
+  sgBlockedFC,
   sgBuildingsFC,
   sgIconsFC,
+  sgRunnerUpsFC,
   sgSelectedBuildingFC,
   sgStationsFC,
   slicePolyline,
+  type RunnerUpLineInput,
 } from './shadeGapLayers';
 import { SkyOverlay, type SkyOverlayHandle } from './SkyOverlay';
 import {
@@ -91,6 +95,9 @@ export interface MapViewProps {
   readonly sgCategories: Readonly<Record<string, DestinationCategory>> | null;
   readonly sgPrimaryCanopies: readonly AnimatedCanopy[];
   readonly sgFurtherOptions: readonly CanopyChoice[];
+  readonly sgExcludedEdgeIndices: readonly number[];
+  readonly sgRunnerUps: readonly RunnerUpLineInput[];
+  readonly sgShowRunnerUps: boolean;
   readonly sgSelectedBuildingId: string | null;
   readonly sgWitness: ShadeGapWitnessState | null;
   readonly onTilesDown: () => void;
@@ -367,6 +374,9 @@ export function MapView({
   sgCategories,
   sgPrimaryCanopies,
   sgFurtherOptions,
+  sgExcludedEdgeIndices,
+  sgRunnerUps,
+  sgShowRunnerUps,
   sgSelectedBuildingId,
   sgWitness,
   onTilesDown,
@@ -391,6 +401,7 @@ export function MapView({
   const startMarkerRef = useRef<maplibregl.Marker | null>(null);
   const endMarkerRef = useRef<maplibregl.Marker | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
+  const runnerUpPopupRef = useRef<maplibregl.Popup | null>(null);
   const draggingPinRef = useRef(false);
   const lastDragEndAtRef = useRef(0);
   const lastSunRef = useRef<SunState | null>(null);
@@ -444,6 +455,9 @@ export function MapView({
     sgCategories,
     sgPrimaryCanopies,
     sgFurtherOptions,
+    sgExcludedEdgeIndices,
+    sgRunnerUps,
+    sgShowRunnerUps,
     sgSelectedBuildingId,
     sgWitness,
   });
@@ -463,6 +477,9 @@ export function MapView({
     sgCategories,
     sgPrimaryCanopies,
     sgFurtherOptions,
+    sgExcludedEdgeIndices,
+    sgRunnerUps,
+    sgShowRunnerUps,
     sgSelectedBuildingId,
     sgWitness,
   };
@@ -490,17 +507,35 @@ export function MapView({
   };
 
   const syncShadeGapBuildings = (map: maplibregl.Map) => {
-    const { runtime: activeRuntime, sgCategories: cats, sgSelectedBuildingId: selId } =
-      latestRef.current;
+    const {
+      runtime: activeRuntime,
+      sgCategories: cats,
+      sgSelectedBuildingId: selId,
+      sgExcludedEdgeIndices: excl,
+      sgRunnerUps: runners,
+      sgShowRunnerUps: showRunners,
+    } = latestRef.current;
     if (!activeRuntime) {
       setGeoJsonSource(map, SG_SOURCE_IDS.buildings, emptyFC<Polygon>());
       setGeoJsonSource(map, SG_SOURCE_IDS.icons, emptyFC<Point>());
       setGeoJsonSource(map, SG_SOURCE_IDS.selected, emptyFC<LineString>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.blocked, emptyFC<LineString>());
+      setGeoJsonSource(map, SG_SOURCE_IDS.runnerUps, emptyFC<LineString>());
       return;
     }
     setGeoJsonSource(map, SG_SOURCE_IDS.buildings, sgBuildingsFC(activeRuntime.dataset.buildings, cats));
     setGeoJsonSource(map, SG_SOURCE_IDS.icons, sgIconsFC(activeRuntime.dataset.buildings, cats));
     setGeoJsonSource(map, SG_SOURCE_IDS.selected, sgSelectedBuildingFC(activeRuntime.dataset.buildings, selId));
+    setGeoJsonSource(
+      map,
+      SG_SOURCE_IDS.blocked,
+      sgBlockedFC(activeRuntime.dataset.edges, activeRuntime.dataset.nodes, excl),
+    );
+    setGeoJsonSource(
+      map,
+      SG_SOURCE_IDS.runnerUps,
+      showRunners ? sgRunnerUpsFC(runners) : sgRunnerUpsFC([]),
+    );
   };
 
   const syncCanopiesFrame = (map: maplibregl.Map) => {
@@ -930,6 +965,71 @@ export function MapView({
       }
     });
 
+    const showRunnerUpTooltip = (event: maplibregl.MapLayerMouseEvent) => {
+      if (latestRef.current.activeTab !== 'shadegap' || !latestRef.current.sgShowRunnerUps) return;
+      const props = event.features?.[0]?.properties;
+      if (!props) return;
+      const gain = Number(props.gain ?? 0);
+      const per100m = Math.round(Number(props.per100m ?? 0));
+      const rank = Number(props.rank ?? 0);
+      const scoredOnCount = Number(props.scoredOnCount ?? 0);
+
+      const el = document.createElement('div');
+      el.style.fontSize = '12px';
+      el.style.lineHeight = '16px';
+      el.style.color = 'var(--color-ink)';
+      const line1 = document.createElement('div');
+      line1.style.fontWeight = '500';
+      if (rank > 0) {
+        const rankSpan = document.createElement('span');
+        rankSpan.textContent = `#${rank} `;
+        rankSpan.style.fontFamily = 'var(--font-mono)';
+        rankSpan.style.color = 'var(--color-muted)';
+        line1.appendChild(rankSpan);
+      }
+      const gainSpan = document.createElement('span');
+      gainSpan.textContent = `+${gain}`;
+      gainSpan.style.fontFamily = 'var(--font-mono)';
+      gainSpan.style.color = 'var(--color-amber-ink)';
+      line1.appendChild(gainSpan);
+      line1.appendChild(document.createTextNode(' bldgs, '));
+      const rateSpan = document.createElement('span');
+      rateSpan.textContent = `${per100m}`;
+      rateSpan.style.fontFamily = 'var(--font-mono)';
+      line1.appendChild(rateSpan);
+      line1.appendChild(document.createTextNode('/100 m'));
+      el.appendChild(line1);
+      if (rank === 0 && scoredOnCount > 0) {
+        const sub = document.createElement('div');
+        sub.style.fontSize = '11px';
+        sub.style.color = 'var(--color-muted)';
+        sub.textContent = `On top of ${scoredOnCount} canopies`;
+        el.appendChild(sub);
+      }
+
+      map.getCanvas().style.cursor = 'pointer';
+      runnerUpPopupRef.current?.remove();
+      runnerUpPopupRef.current = new maplibregl.Popup({
+        offset: 10,
+        closeButton: false,
+        closeOnClick: false,
+        maxWidth: '220px',
+      })
+        .setLngLat(event.lngLat)
+        .setDOMContent(el)
+        .addTo(map);
+    };
+
+    map.on('mouseenter', SG_LAYER_IDS.runnerUpsHit, showRunnerUpTooltip);
+    map.on('mousemove', SG_LAYER_IDS.runnerUpsHit, showRunnerUpTooltip);
+    map.on('mouseleave', SG_LAYER_IDS.runnerUpsHit, () => {
+      if (latestRef.current.activeTab === 'shadegap') {
+        map.getCanvas().style.cursor = '';
+      }
+      runnerUpPopupRef.current?.remove();
+      runnerUpPopupRef.current = null;
+    });
+
     for (const sgLayerId of SG_CLICKABLE_BUILDING_LAYERS) {
       map.on('mouseenter', sgLayerId, () => {
         if (latestRef.current.activeTab === 'shadegap') {
@@ -1006,6 +1106,8 @@ export function MapView({
       }
       popupRef.current?.remove();
       popupRef.current = null;
+      runnerUpPopupRef.current?.remove();
+      runnerUpPopupRef.current = null;
       startMarkerRef.current?.remove();
       startMarkerRef.current = null;
       endMarkerRef.current?.remove();
@@ -1025,6 +1127,9 @@ export function MapView({
     if (activeTab === 'shadegap') {
       popupRef.current?.remove();
       popupRef.current = null;
+    } else {
+      runnerUpPopupRef.current?.remove();
+      runnerUpPopupRef.current = null;
     }
     map.getCanvas().style.cursor = '';
   }, [activeTab]);
@@ -1071,7 +1176,11 @@ export function MapView({
     const map = mapRef.current;
     if (!map || !layersReadyRef.current) return;
     syncShadeGapBuildings(map);
-  }, [sgCategories, sgSelectedBuildingId]);
+    if (!sgShowRunnerUps) {
+      runnerUpPopupRef.current?.remove();
+      runnerUpPopupRef.current = null;
+    }
+  }, [sgCategories, sgSelectedBuildingId, sgExcludedEdgeIndices, sgRunnerUps, sgShowRunnerUps]);
 
   useEffect(() => {
     const map = mapRef.current;
